@@ -1,0 +1,40 @@
+{
+  "id": "piper",
+  "title": "Piper TTS (RU, Ирина)",
+  "kind": "tts",
+  "port": 5017,
+  "publicPort": 6017,
+  "server": "piper_server.py",
+  "platforms": ["windows", "linux"],
+  "note": "модель 63 МБ, CPU, быстрый",
+  "install": {
+    "pip": ["piper-tts", "numpy", "aiohttp", "soundfile", "soxr"],
+    "download": [
+      {
+        "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/irina/medium/ru_RU-irina-medium.onnx",
+        "file": "ru_RU-irina-medium.onnx",
+        "dir": "models/piper",
+        "env": "PIPER_MODEL_PATH",
+        "envValue": "models/piper/ru_RU-irina-medium.onnx"
+      },
+      {
+        "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/irina/medium/ru_RU-irina-medium.onnx.json",
+        "file": "ru_RU-irina-medium.onnx.json",
+        "dir": "models/piper"
+      }
+    ]
+  },
+  "env": {
+    "PIPER_VOICE": "irina",
+    "PIPER_LENGTH_SCALE": "0.95",
+    "PORT": "5017"
+  },
+  "service": {
+    "sampleRate": 22050,
+    "voiceModes": ["preset"],
+    "langs": ["ru"],
+    "voiceLabels": {
+      "irina": { "label": "Ирина", "gender": "f", "lang": "ru" }
+    }
+  }
+}

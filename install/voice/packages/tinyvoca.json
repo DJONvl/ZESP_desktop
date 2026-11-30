@@ -1,0 +1,48 @@
+{
+  "id": "tinyvoca",
+  "title": "tiny-voca-ru TTS (RU, Ж/М)",
+  "kind": "tts",
+  "port": 5019,
+  "publicPort": 6019,
+  "server": "tinyvoca_server.py",
+  "platforms": ["windows", "linux"],
+  "note": "4,5 млн параметров, ~21 МБ, CPU, два голоса",
+  "install": {
+    "pip": ["tiny-voca-ru[onnx]"],
+    "download": [
+      {
+        "url": "https://huggingface.co/egnch/tiny-voca-ru/resolve/main/onnx/model.onnx",
+        "file": "model.onnx",
+        "dir": "models/tinyvoca"
+      },
+      {
+        "url": "https://huggingface.co/egnch/tiny-voca-ru/resolve/main/onnx/model.json",
+        "file": "model.json",
+        "dir": "models/tinyvoca",
+        "env": "TINYVOCA_MODEL_DIR",
+        "envValue": "models/tinyvoca"
+      },
+      {
+        "url": "https://huggingface.co/egnch/tiny-voca-ru/resolve/main/onnx/omograph.onnx",
+        "file": "omograph.onnx",
+        "dir": "models/tinyvoca"
+      }
+    ]
+  },
+  "env": {
+    "TINYVOCA_VOICE": "F",
+    "TINYVOCA_SPEED": "1.0",
+    "TINYVOCA_STRESS": "full",
+    "TINYVOCA_WORKERS": "1",
+    "PORT": "5019"
+  },
+  "service": {
+    "sampleRate": 24000,
+    "voiceModes": ["preset"],
+    "langs": ["ru"],
+    "voiceLabels": {
+      "F": { "label": "Женский", "gender": "f", "lang": "ru" },
+      "M": { "label": "Мужской", "gender": "m", "lang": "ru" }
+    }
+  }
+}

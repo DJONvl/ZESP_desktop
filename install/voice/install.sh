@@ -4,10 +4,13 @@
 #   ./install.sh                       спросит папку и движки
 #   DIR=/srv/zesp-voice ./install.sh   папка задана
 #   YES=1 PACKAGES="gigaam vosk" ./install.sh
+#   SKIP_INSTALL="gigaam vosk" PACKAGES="gigaam vosk piper" ./install.sh
+#       — gigaam/vosk уже стоят: их не трогаем, но в services.json они попадут.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PYTHON="${PYTHON:-python3}"
+SKIP_INSTALL="${SKIP_INSTALL:-}"
 
 "$PYTHON" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' \
     || { echo "Нужен Python 3.10+"; exit 1; }
@@ -35,7 +38,7 @@ choose() {
         # shellcheck disable=SC2206
         IDS=($PACKAGES)
     elif [ "${YES:-0}" = "1" ]; then
-        IDS=(gigaam vosk silero)
+        IDS=(gigaam vosk silero piper)
     else
         echo "Доступные движки:"
         local i=1 id
@@ -51,10 +54,10 @@ choose() {
             i=$((i + 1))
         done
         echo
-        echo "Введите номера через запятую (Enter — gigaam, vosk, silero):"
+        echo "Введите номера через запятую (Enter — gigaam, vosk, silero, piper):"
         read -r answer
         if [ -z "${answer// /}" ]; then
-            IDS=(gigaam vosk silero)
+            IDS=(gigaam vosk silero piper)
         else
             IDS=()
             local n
@@ -139,6 +142,12 @@ PY
 for id in "${IDS[@]}"; do
     pkg="$HERE/packages/$id.json"
     [ -f "$pkg" ] || { echo "Нет пакета $id"; exit 1; }
+    case " $SKIP_INSTALL " in
+        *" $id "*)
+            echo "  $id: уже установлен, не трогаю"
+            continue
+            ;;
+    esac
     echo "Устанавливаю $id…"
     PKGPY="$(pkg_python "$pkg")"
     while IFS= read -r line; do
@@ -161,7 +170,9 @@ for id in "${IDS[@]}"; do
         fi
         if [ ! -f "$target" ]; then
             echo "  скачиваю $url"
-            curl -L --fail --output "$target" "$url"
+            # В *.part: прерванная загрузка не должна считаться готовой моделью.
+            curl -L --fail --output "$target.part" "$url"
+            mv -f "$target.part" "$target"
         fi
         if [ -n "$unzip_dir" ]; then
             dest="$DIR/$unzip_dir"

@@ -485,8 +485,13 @@ async def read_chunked(reader: asyncio.StreamReader) -> bytes:
 		await reader.readexactly(2)
 
 
+OPUS_RATES = (8000, 12000, 16000, 24000, 48000)
+
+
 def _encode_ogg_opus(pcm: bytes, rate: int) -> bytes:
-	"""float32le PCM → Ogg/Opus через PyAV (libopus). Системный ffmpeg не нужен."""
+	"""float32le PCM → Ogg/Opus через PyAV (libopus). Системный ffmpeg не нужен.
+	libopus принимает только 8/12/16/24/48 кГц, поэтому прочие частоты
+	(например, 22050 у Piper) ресемплируются до 48 кГц."""
 	import io
 
 	import av
@@ -495,9 +500,10 @@ def _encode_ogg_opus(pcm: bytes, rate: int) -> bytes:
 	samples = np.frombuffer(pcm, dtype="<f4")
 	if samples.size == 0:
 		raise RuntimeError("пустой PCM от TTS")
+	opus_rate = rate if rate in OPUS_RATES else 48000
 	out = io.BytesIO()
 	with av.open(out, mode="w", format="ogg") as container:
-		stream = container.add_stream("libopus", rate=rate)
+		stream = container.add_stream("libopus", rate=opus_rate)
 		stream.layout = "mono"
 		stream.bit_rate = 32000
 		frame = av.AudioFrame.from_ndarray(
@@ -506,8 +512,13 @@ def _encode_ogg_opus(pcm: bytes, rate: int) -> bytes:
 			layout="mono",
 		)
 		frame.sample_rate = rate
-		for packet in stream.encode(frame):
-			container.mux(packet)
+		frames = [frame]
+		if rate != opus_rate:
+			resampler = av.AudioResampler(format="fltp", layout="mono", rate=opus_rate)
+			frames = list(resampler.resample(frame)) + list(resampler.resample(None))
+		for frame in frames:
+			for packet in stream.encode(frame):
+				container.mux(packet)
 		for packet in stream.encode(None):
 			container.mux(packet)
 	data = out.getvalue()

@@ -164,6 +164,8 @@
     "deepseek_key": "",
     "ollama_url": "http://localhost:11434/v1/chat/completions",
     "ollama_model": "llama3",
+    "mcp": "0",
+    "mcp_url": "",
     "system_prompt": "Ты — ассистент умного дома. Отвечай кратко. Инструменты ZESP доступны."
   },
   "Alice": {
@@ -194,6 +196,7 @@
     "Alice_ASRDump": "0",
     "Alice_ASRDumpMB": "10",
     "Alice_FallbackSound": "",
+    "Alice_TTSCapture": "0",
     "Alice_Rate_Alt_User": "",
     "Alice_Rate_Alt_Names": ""
   }

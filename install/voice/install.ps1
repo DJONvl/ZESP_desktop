@@ -3,9 +3,13 @@
 # Запуск: .\install.ps1              (спросит папку и движки)
 #         .\install.ps1 -Dir D:\ZESP\voice -Packages gigaam,vosk
 #         .\install.ps1 -Yes -Dir D:\ZESP\voice
+# -SkipInstall — пакеты, которые уже стоят: их venv/модели не трогаем, но
+# services.json и start_voice.ps1 собираются со всеми пакетами из -Packages.
+# Так приложение ставит движки по одному, не переустанавливая прежние.
 param(
     [switch]$Yes,
     [string[]]$Packages = @(),
+    [string[]]$SkipInstall = @(),
     [string]$Dir = "",
     [string]$Python = "python"
 )
@@ -13,6 +17,9 @@ $ErrorActionPreference = "Stop"
 # Кириллица в консоли (TUI и сообщения) — иначе PS 5.1 печатает кракозябры.
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
 $here = $PSScriptRoot
+# -File передаёт аргументы строками: "a,b" приходит одним элементом, а не
+# массивом. Делим так же, как -Packages ниже.
+$skipIds = @($SkipInstall | ForEach-Object { $_ -split '[,\s]+' } | Where-Object { $_ })
 
 $pythonExe = (Get-Command $Python -ErrorAction SilentlyContinue)
 if (-not $pythonExe) { throw "Python не найден. Установите Python 3.10+ и повторите." }
@@ -37,6 +44,61 @@ New-Item -ItemType Directory -Force -Path $Dir, (Join-Path $Dir "models"), (Join
 $log = Join-Path $Dir "install.log"
 
 function Say($msg) { Write-Host $msg; Add-Content -Path $log -Value ("[{0}] {1}" -f (Get-Date -Format "HH:mm:ss"), $msg) }
+
+# PS 5.1 без TLS 1.2 не качает huggingface/github.
+try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch { }
+
+function Get-FileWithProgress($url, $target) {
+    # Качаем в *.part и переименовываем только после успеха: прерванная
+    # загрузка не должна выглядеть как готовая модель (иначе повторный
+    # запуск пропустит её по Test-Path и движок упадёт на битом файле).
+    # HttpWebRequest, а не HttpClient: в PS 5.1 тип HttpClient не загружен.
+    $part = "$target.part"
+    Remove-Item $part -Force -ErrorAction SilentlyContinue
+    $req = [System.Net.HttpWebRequest]::Create($url)
+    $req.UserAgent = "ZESP-voice-setup"
+    $req.Timeout = 120000          # ожидание заголовков
+    $req.ReadWriteTimeout = 300000 # один блок данных
+    $resp = $null
+    $stream = $null
+    $file = $null
+    try {
+        $resp = $req.GetResponse()
+        $total = [int64]$resp.ContentLength
+        $stream = $resp.GetResponseStream()
+        $file = [IO.File]::Create($part)
+        $buffer = New-Object byte[] 1048576
+        $done = 0
+        $next = 64MB
+        while (($n = $stream.Read($buffer, 0, $buffer.Length)) -gt 0) {
+            $file.Write($buffer, 0, $n)
+            $done += $n
+            if ($done -ge $next) {
+                if ($total -gt 0) {
+                    Say ("    " + [math]::Round($done / 1MB) + " из " + [math]::Round($total / 1MB) + " МБ")
+                } else {
+                    Say ("    " + [math]::Round($done / 1MB) + " МБ")
+                }
+                $next += 64MB
+            }
+        }
+        $file.Dispose()
+        $file = $null
+        $stream.Dispose()
+        $stream = $null
+        $resp.Close()
+        $resp = $null
+        if ($done -le 0) { throw "пустой ответ" }
+        if ($total -gt 0 -and $done -ne $total) { throw ("недокачано: " + $done + " из " + $total + " байт") }
+        Move-Item -Path $part -Destination $target -Force
+    } catch {
+        if ($file) { $file.Dispose() }
+        if ($stream) { $stream.Dispose() }
+        if ($resp) { $resp.Close() }
+        Remove-Item $part -Force -ErrorAction SilentlyContinue
+        throw
+    }
+}
 
 # ── вспомогательные функции установки ────────────────────────────────────────
 function Find-PythonVersion($ver) {
@@ -75,7 +137,7 @@ function Install-Python311 {
 }
 
 function Read-PackageSelect($items) {
-    $defaults = @("gigaam", "vosk", "silero", "silero-vad")
+    $defaults = @("gigaam", "vosk", "silero", "piper", "silero-vad")
     $checked = @{}
     foreach ($it in $items) { if ($defaults -contains $it.Pkg.id) { $checked[$it.Pkg.id] = $true } }
     $cursor = 0
@@ -144,7 +206,7 @@ if ($Packages.Count -gt 0) {
     $wanted = @($Packages | ForEach-Object { $_ -split '[,\s]+' } | Where-Object { $_ })
     $selected = $catalog | Where-Object { $wanted -contains $_.Pkg.id }
 } elseif ($Yes) {
-    $selected = $catalog | Where-Object { $_.Pkg.id -in @("gigaam", "vosk", "silero") }
+    $selected = $catalog | Where-Object { $_.Pkg.id -in @("gigaam", "vosk", "silero", "piper") }
 } elseif ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected) {
     # Нет интерактивного терминала (IDE, перенаправленный вывод) — номера.
     Say ""
@@ -156,10 +218,10 @@ if ($Packages.Count -gt 0) {
         Say $line
     }
     Say ""
-    Say "Введите номера через запятую (Enter — gigaam, vosk, silero):"
+    Say "Введите номера через запятую (Enter — gigaam, vosk, silero, piper):"
     $answer = Read-Host
     if (-not $answer.Trim()) {
-        $selected = $catalog | Where-Object { $_.Pkg.id -in @("gigaam", "vosk", "silero") }
+        $selected = $catalog | Where-Object { $_.Pkg.id -in @("gigaam", "vosk", "silero", "piper") }
     } else {
         $idx = $answer.Split(",") | ForEach-Object { [int]$_.Trim() - 1 }
         $selected = $idx | ForEach-Object { $catalog[$_] }
@@ -217,6 +279,10 @@ function Get-PkgPython($p) {
 
 foreach ($item in $selected) {
     $p = $item.Pkg
+    if ($skipIds -contains $p.id) {
+        Say ("  " + $p.id + ": уже установлен, не трогаю")
+        continue
+    }
     Say ("Устанавливаю " + $p.id + "…")
     if ($p.id -eq "tone") {
         try {
@@ -245,7 +311,7 @@ foreach ($item in $selected) {
         $target = Join-Path $targetDir $dl.file
         if (-not (Test-Path $target)) {
             Say ("  скачиваю " + $dl.url)
-            Invoke-WebRequest -Uri $dl.url -OutFile $target -UseBasicParsing
+            Get-FileWithProgress $dl.url $target
         }
         if ($dl.unzipDir) {
             $dest = Join-Path $Dir $dl.unzipDir
@@ -330,6 +396,8 @@ Start-Sleep -Seconds 5
 
 Say ""
 $manifestOK = $false
+$lastNotReady = ""
+$stuck = 0
 for ($attempt = 1; $attempt -le 15; $attempt++) {
     try {
         $m = Invoke-RestMethod "http://127.0.0.1:8099/manifest.json" -TimeoutSec 3
@@ -340,7 +408,15 @@ for ($attempt = 1; $attempt -le 15; $attempt++) {
             $manifestOK = $true
             break
         }
-        Say ("Ожидаю: " + (($notReady | ForEach-Object { $_.id + "=" + $_.state }) -join ", "))
+        $text = (($notReady | ForEach-Object { $_.id + "=" + $_.state }) -join ", ")
+        Say ("Ожидаю: " + $text)
+        # Список не меняется — дальше ждать бессмысленно (обычно порт занят
+        # сервисом из другого каталога). Не тратим 45 секунд на каждом шаге.
+        if ($text -eq $lastNotReady) { $stuck++ } else { $stuck = 0; $lastNotReady = $text }
+        if ($stuck -ge 3) {
+            Say "Часть сервисов не поднялась. Проверьте логи каталога и не заняты ли порты другой установкой."
+            break
+        }
     } catch {
         # анонсер ещё не поднял HTTP
     }

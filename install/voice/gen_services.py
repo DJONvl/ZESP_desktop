@@ -1,6 +1,6 @@
 """Собирает services.json для announce.py из выбранных пакетов.
 
-Использование: python gen_services.py gigaam vosk silero > services.json
+Использование: python gen_services.py gigaam vosk silero piper > services.json
 """
 import json
 import sys
@@ -47,6 +47,8 @@ def service(pkg):
         svc["sampleRate"] = 24000
         if pkg["id"] == "silero":
             svc["voiceLabels"] = VOICE_LABELS
+    # Пакет может переопределить поля манифеста (свой sampleRate, подписи голосов и т. п.).
+    svc.update(pkg.get("service") or {})
     return svc
 
 
