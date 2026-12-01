@@ -34,6 +34,14 @@ from typing import Any
 
 from zeroconf import ServiceInfo, Zeroconf
 
+# Windows при перенаправлении вывода использует cp1251: сообщения с «→»
+# падали в UnicodeEncodeError и терялись. Лог всегда UTF-8.
+try:
+	sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+	sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+except Exception:  # noqa: BLE001 — старый Python/закрытый поток
+	pass
+
 LOG = logging.getLogger("announce")
 HEALTH_INTERVAL = 10.0
 HEALTH_TIMEOUT = 4.0

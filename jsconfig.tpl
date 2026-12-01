@@ -28,7 +28,8 @@
       "label": "Обновление",
       "onClick": "checkUpdate"
     },
-    "version": "dev"
+    "version": "dev",
+    "TZ": ""
   },
   "ZIGBEE": {
     "Board": {

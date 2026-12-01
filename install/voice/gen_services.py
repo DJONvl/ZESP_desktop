@@ -39,10 +39,13 @@ def service(pkg):
         "healthUrl": "http://127.0.0.1:%d/health" % int(pkg["port"]),
         "target": "127.0.0.1:%d" % int(pkg["port"]),
         "listen": {"host": "0.0.0.0", "port": int(pkg["publicPort"])},
-        "path": "/v1/audio/speech" if kind == "tts" else "/v1/audio/transcriptions",
+        "path": {"tts": "/v1/audio/speech",
+                 "asr": "/v1/audio/transcriptions",
+                 "llm": "/v1/chat/completions"}.get(kind, "/"),
         "priority": 10,
-        "httpMode": "tts" if kind == "tts" else "asr",
     }
+    if kind in ("tts", "asr"):
+        svc["httpMode"] = kind
     if kind == "tts":
         svc["sampleRate"] = 24000
         if pkg["id"] == "silero":

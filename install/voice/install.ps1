@@ -137,7 +137,7 @@ function Install-Python311 {
 }
 
 function Read-PackageSelect($items) {
-    $defaults = @("gigaam", "vosk", "silero", "piper", "silero-vad")
+    $defaults = @("gigaam", "vosk", "silero", "piper", "silero-vad", "brain")
     $checked = @{}
     foreach ($it in $items) { if ($defaults -contains $it.Pkg.id) { $checked[$it.Pkg.id] = $true } }
     $cursor = 0
@@ -206,7 +206,7 @@ if ($Packages.Count -gt 0) {
     $wanted = @($Packages | ForEach-Object { $_ -split '[,\s]+' } | Where-Object { $_ })
     $selected = $catalog | Where-Object { $wanted -contains $_.Pkg.id }
 } elseif ($Yes) {
-    $selected = $catalog | Where-Object { $_.Pkg.id -in @("gigaam", "vosk", "silero", "piper") }
+    $selected = $catalog | Where-Object { $_.Pkg.id -in @("gigaam", "vosk", "silero", "piper", "brain") }
 } elseif ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected) {
     # Нет интерактивного терминала (IDE, перенаправленный вывод) — номера.
     Say ""
@@ -218,10 +218,10 @@ if ($Packages.Count -gt 0) {
         Say $line
     }
     Say ""
-    Say "Введите номера через запятую (Enter — gigaam, vosk, silero, piper):"
+    Say "Введите номера через запятую (Enter — gigaam, vosk, silero, piper, brain):"
     $answer = Read-Host
     if (-not $answer.Trim()) {
-        $selected = $catalog | Where-Object { $_.Pkg.id -in @("gigaam", "vosk", "silero", "piper") }
+        $selected = $catalog | Where-Object { $_.Pkg.id -in @("gigaam", "vosk", "silero", "piper", "brain") }
     } else {
         $idx = $answer.Split(",") | ForEach-Object { [int]$_.Trim() - 1 }
         $selected = $idx | ForEach-Object { $catalog[$_] }
@@ -305,6 +305,12 @@ foreach ($item in $selected) {
     # модели
     foreach ($dl in @($p.install.download)) {
         if (-not $dl) { continue }
+        # Локальный файл (например, уже скачанная GGUF): не качаем и не копируем,
+        # установщик просто прописывает его абсолютный путь в env.
+        if ($dl.local -and (Test-Path $dl.local)) {
+            Say ("  беру локальный " + $dl.local)
+            continue
+        }
         $targetDir = $Dir
         if ($dl.dir) { $targetDir = Join-Path $Dir $dl.dir }
         New-Item -ItemType Directory -Force -Path $targetDir | Out-Null
@@ -349,7 +355,13 @@ foreach ($item in $selected) {
     foreach ($kv in $p.env.PSObject.Properties) { $lines += ('$env:{0} = "{1}"' -f $kv.Name, $kv.Value) }
     foreach ($dl in @($p.install.download)) {
         if ($dl -and $dl.env) {
-            $val = if ($dl.envValue) { Join-Path $Dir $dl.envValue } else { Join-Path $Dir $dl.file }
+            $val = if ($dl.local -and (Test-Path $dl.local)) {
+                $dl.local
+            } elseif ($dl.envValue) {
+                Join-Path $Dir $dl.envValue
+            } else {
+                Join-Path $Dir $dl.file
+            }
             $lines += ('$env:{0} = "{1}"' -f $dl.env, $val)
         }
     }

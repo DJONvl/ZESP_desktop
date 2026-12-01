@@ -205,12 +205,48 @@
     }).catch(function () { aliceSvcLoading = false; });
   }
 
+  // Часовой пояс бэкенда (APP.TZ): в конфиге — IANA-имя или смещение, в
+  // списке — понятные подписи. Пусто = пояс ОС (системный).
+  var TZ_OPTIONS = [
+    { val: '', label: 'Системный (пояс ОС)' },
+    { val: 'UTC', label: 'UTC (UTC+0)' },
+    { val: 'Europe/Kaliningrad', label: 'Калининград (UTC+2)' },
+    { val: 'Europe/Moscow', label: 'Москва (UTC+3)' },
+    { val: 'Europe/Samara', label: 'Самара (UTC+4)' },
+    { val: 'Asia/Yekaterinburg', label: 'Екатеринбург (UTC+5)' },
+    { val: 'Asia/Omsk', label: 'Омск (UTC+6)' },
+    { val: 'Asia/Novosibirsk', label: 'Новосибирск (UTC+7)' },
+    { val: 'Asia/Krasnoyarsk', label: 'Красноярск (UTC+7)' },
+    { val: 'Asia/Irkutsk', label: 'Иркутск (UTC+8)' },
+    { val: 'Asia/Yakutsk', label: 'Якутск (UTC+9)' },
+    { val: 'Asia/Vladivostok', label: 'Владивосток (UTC+10)' },
+    { val: 'Asia/Magadan', label: 'Магадан (UTC+11)' },
+    { val: 'Asia/Kamchatka', label: 'Камчатка (UTC+12)' }
+  ];
+  function tzFieldHtml(val) {
+    var cur = String((val && typeof val === 'object' ? val.val : val) || '');
+    var opts = TZ_OPTIONS.slice();
+    var known = false;
+    for (var i = 0; i < opts.length; i++) if (opts[i].val === cur) known = true;
+    if (cur && !known) opts.unshift({ val: cur, label: cur + ' (вручную)' });
+    var html = '';
+    for (var j = 0; j < opts.length; j++) {
+      html += '<div class="s-opt' + (opts[j].val === cur ? ' cur' : '') + '" data-val="' + esc(opts[j].val) + '">' + esc(opts[j].label) + '</div>';
+    }
+    return '<div class="s-group"><label>Часовой пояс</label>' +
+      '<div class="s-combo"><input data-cfg="APP.TZ" value="' + esc(cur) + '" autocomplete="off" placeholder="IANA или смещение">' +
+      '<button type="button" class="s-pick" tabindex="-1" title="Выбрать из списка">▾</button>' +
+      '<div class="s-drop" hidden>' + html + '</div></div></div>';
+  }
+
   function fieldHtml(section, prop, val) {
     if (prop.indexOf('button') === 0) {
       var act = (val && val.onClick) || '';
       var blabel = (val && val.label) || prop;
       return '<div class="s-group s-btn-row"><button data-action="' + act + '">' + esc(blabel) + '</button></div>';
     }
+    // APP.TZ — выпадающий список поясов: IANA руками печатать не надо.
+    if (section === 'APP' && prop === 'TZ') return tzFieldHtml(val);
     // Alice_STT/VAD/TTS: комбо, список достраивается из mDNS + "Интернал".
     if (section === 'Alice' && aliceKind(prop)) return aliceFieldHtml(section, prop, val);
     if (val && typeof val === 'object' && 'val' in val) {

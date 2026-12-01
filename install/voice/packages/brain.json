@@ -1,0 +1,50 @@
+{
+  "id": "brain",
+  "title": "Мозг ZESP (Inkling-2-Mini)",
+  "kind": "llm",
+  "port": 8090,
+  "publicPort": 6090,
+  "server": "brain_server.py",
+  "platforms": ["windows"],
+  "note": "Inkling-2-Mini 64K, ~15 ГБ, 16 ГБ VRAM",
+  "install": {
+    "download": [
+      {
+        "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12864/llama-b12864-bin-win-cuda-12.4-x64.zip",
+        "file": "llama-b12864-bin-win-cuda-12.4-x64.zip",
+        "unzipDir": "llama"
+      },
+      {
+        "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12864/cudart-llama-bin-win-cuda-12.4-x64.zip",
+        "file": "cudart-llama-bin-win-cuda-12.4-x64.zip",
+        "unzipDir": "llama"
+      },
+      {
+        "url": "https://huggingface.co/drofn/Inkling-2-Mini-16GB-GGUF/resolve/main/Inkling-2-Mini-16GB-64K.gguf",
+        "file": "Inkling-2-Mini-16GB-64K.gguf",
+        "dir": "models",
+        "env": "BRAIN_LLAMA_MODEL",
+        "envValue": "models/Inkling-2-Mini-16GB-64K.gguf",
+        "local": "C:\\Users\\Vlad\\AppData\\zesp-brain\\models\\Inkling-2-Mini-16GB-64K.gguf"
+      }
+    ]
+  },
+  "env": {
+    "BRAIN_PORT": "8090",
+    "BRAIN_HOST": "0.0.0.0",
+    "BRAIN_MCP_URL": "http://192.168.1.2:8765/mcp",
+    "BRAIN_LLM_MODE": "llama",
+    "BRAIN_LLAMA_PORT": "8091",
+    "BRAIN_LLAMA_CTX": "8192",
+    "BRAIN_LLAMA_NGL": "99",
+    "BRAIN_LLAMA_ARGS": "-fit off -fa on -ctk q8_0 -ctv q8_0 -ub 32 -b 2048 -np 1 --cache-ram 0",
+    "BRAIN_REASONING_EFFORT": "none",
+    "BRAIN_LLM_MODEL": "Inkling-2-Mini-16GB-64K",
+    "BRAIN_LLM_TIMEOUT": "180"
+  },
+  "service": {
+    "langs": ["ru"],
+    "modelLabel": "Inkling-2-Mini 16GB",
+    "streaming": false
+  }
+}
