@@ -21,6 +21,7 @@
   },
   "env": {
     "VAD_PORT": "18093",
+    "VAD_TAP": "127.0.0.1:18096",
     "VAD_GAIN": "8",
     "VAD_THRESH": "0.5",
     "VAD_SILENCE": "0.8",

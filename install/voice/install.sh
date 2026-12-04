@@ -33,46 +33,91 @@ mkdir -p "$DIR/models" "$DIR/logs"
 
 mapfile -t ALL_IDS < <(find "$HERE/packages" -name '*.json' -printf '%f\n' | sed 's/\.json$//' | sort)
 
+choose_numbers() {
+    echo "Доступные движки:"
+    local i=1 id
+    for id in "${ALL_IDS[@]}"; do
+        local title note
+        title="$("$PYTHON" -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("kind","").upper(), d.get("title", d.get("id")))' "$HERE/packages/$id.json")"
+        note="$("$PYTHON" -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("note",""))' "$HERE/packages/$id.json")"
+        if [ -n "$note" ]; then
+            echo "  $i) $title — $note"
+        else
+            echo "  $i) $title"
+        fi
+        i=$((i + 1))
+    done
+    echo
+    echo "Введите номера через запятую (Enter — gigaam, vosk, silero, piper):"
+    read -r answer
+    if [ -z "${answer// /}" ]; then
+        IDS=(gigaam vosk silero piper)
+    else
+        IDS=()
+        local n
+        IFS=',' read -ra nums <<< "$answer"
+        for n in "${nums[@]}"; do
+            n="$(echo "$n" | tr -d ' ')"
+            [ -n "$n" ] && IDS+=("${ALL_IDS[$((n - 1))]}")
+        done
+    fi
+}
+
 choose() {
     if [ -n "${PACKAGES:-}" ]; then
         # shellcheck disable=SC2206
         IDS=($PACKAGES)
     elif [ "${YES:-0}" = "1" ]; then
         IDS=(gigaam vosk silero piper)
-    else
-        echo "Доступные движки:"
-        local i=1 id
-        for id in "${ALL_IDS[@]}"; do
-            local title note
-            title="$("$PYTHON" -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("kind","").upper(), d.get("title", d.get("id")))' "$HERE/packages/$id.json")"
-            note="$("$PYTHON" -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("note",""))' "$HERE/packages/$id.json")"
-            if [ -n "$note" ]; then
-                echo "  $i) $title — $note"
-            else
-                echo "  $i) $title"
-            fi
-            i=$((i + 1))
-        done
-        echo
-        echo "Введите номера через запятую (Enter — gigaam, vosk, silero, piper):"
-        read -r answer
-        if [ -z "${answer// /}" ]; then
-            IDS=(gigaam vosk silero piper)
+    elif [ -t 0 ] && [ -t 1 ] && [ -f "$HERE/choose_packages.py" ]; then
+        local picked rc
+        picked="$(mktemp)"
+        if "$PYTHON" "$HERE/choose_packages.py" --packages "$HERE/packages" --dir "$DIR" --out "$picked"; then
+            mapfile -t IDS < <(tr ' ' '\n' < "$picked" | sed '/^$/d')
         else
-            IDS=()
-            local n
-            IFS=',' read -ra nums <<< "$answer"
-            for n in "${nums[@]}"; do
-                n="$(echo "$n" | tr -d ' ')"
-                IDS+=("${ALL_IDS[$((n - 1))]}")
-            done
+            rc=$?
+            rm -f "$picked"
+            if [ "$rc" = "1" ]; then
+                echo "Установка отменена"
+                exit 1
+            fi
+            echo "Меню недоступно (код $rc) — выбор номерами."
+            choose_numbers
+            return
         fi
+        rm -f "$picked"
+    else
+        choose_numbers
+        return
     fi
     [ "${#IDS[@]}" -gt 0 ] || { echo "Ничего не выбрано"; exit 1; }
     echo "Выбрано: ${IDS[*]}"
 }
 
 choose
+
+# Зависимости пакетов (requires), например streaming → batch gigaam-v4.
+mapfile -t IDS < <("$PYTHON" - "$HERE/packages" "${IDS[@]}" <<'PY'
+import json
+import os
+import sys
+
+folder, ids = sys.argv[1], list(sys.argv[2:])
+changed = True
+while changed:
+    changed = False
+    for sid in list(ids):
+        path = os.path.join(folder, sid + ".json")
+        if not os.path.isfile(path):
+            continue
+        for req in json.load(open(path, encoding="utf-8")).get("requires", []):
+            if req not in ids and os.path.isfile(os.path.join(folder, req + ".json")):
+                ids.append(req)
+                changed = True
+print("\n".join(ids))
+PY
+)
+echo "С учётом зависимостей: ${IDS[*]}"
 
 if [ ! -x "$VPY" ]; then
     echo "Создаю venv…"
@@ -125,7 +170,7 @@ for item in data or []:
 PY
 }
 
-json_fields() { # json_fields <file> <dotted path> <field,...> -> TSV
+json_fields() { # json_fields <file> <dotted path> <field,...> -> USV (разделитель \x1f)
     "$PYTHON" - "$1" "$2" "$3" <<'PY'
 import json, sys
 data = json.load(open(sys.argv[1], encoding="utf-8"))
@@ -135,7 +180,9 @@ if isinstance(data, str):
     data = [data]
 fields = sys.argv[3].split(",")
 for item in data or []:
-    print("\t".join(str(item.get(f, "")) for f in fields))
+    # \x1f, а не \t: IFS-пробельные символы схлопывают пустые поля
+    # (unzipDir сдвигался на env, и model.json пытались распаковать).
+    print("\x1f".join(str(item.get(f, "")) for f in fields))
 PY
 }
 
@@ -160,7 +207,7 @@ for id in "${IDS[@]}"; do
         [ -n "$line" ] && "$PKGPY" -m pip install "git+$line" --quiet
     done < <(json_list "$pkg" "install.pipGit")
 
-    while IFS=$'\t' read -r url file dl_dir unzip_dir env_name env_value; do
+    while IFS=$'\x1f' read -r url file dl_dir unzip_dir env_name env_value; do
         [ -n "$url" ] || continue
         if [ -n "$dl_dir" ]; then
             mkdir -p "$DIR/$dl_dir"
@@ -188,7 +235,11 @@ done
 
 cp "$HERE"/*.py "$DIR"/
 cp "$HERE"/*.dll "$DIR"/ 2>/dev/null || true
-"$PYTHON" "$HERE/gen_services.py" "${IDS[@]}" --out "$DIR/services.json"
+# Уникальный id провайдера: иначе вторая машина с шаблонным pc-master
+# не появится в кластере (провайдеры различаются по id манифеста).
+ZESP_SERVICE_ID="${ZESP_SERVICE_ID:-$(hostname)}" \
+ZESP_SERVICE_NAME="${ZESP_SERVICE_NAME:-ZESP voice $(hostname)}" \
+    "$PYTHON" "$HERE/gen_services.py" "${IDS[@]}" --out "$DIR/services.json"
 
 # ── запуск и автозапуск ─────────────────────────────────────────────────────
 RUN="$DIR/start_voice.sh"
@@ -197,6 +248,9 @@ RUN="$DIR/start_voice.sh"
     echo 'set -euo pipefail'
     echo "cd \"$DIR\""
     echo "pkill -f \"$DIR/venv\" 2>/dev/null || true"
+    # Дождаться реального завершения: иначе новый процесс стартует раньше
+    # старого и падает с «address already in use».
+    echo "for i in \$(seq 1 20); do pgrep -f \"$DIR/venv\" >/dev/null || break; sleep 0.5; done"
     for id in "${IDS[@]}"; do
         pkg="$HERE/packages/$id.json"
         PKGPY="$(pkg_python "$pkg")"
@@ -210,7 +264,7 @@ for k, v in (d.get("env") or {}).items():
     print(f"{k}={v}")
 PY
 )
-        while IFS=$'\t' read -r url file dl_dir unzip_dir env_name env_value; do
+        while IFS=$'\x1f' read -r url file dl_dir unzip_dir env_name env_value; do
             [ -n "$env_name" ] || continue
             if [ -n "$env_value" ]; then
                 echo "export $env_name=\"$DIR/$env_value\""
@@ -247,6 +301,9 @@ EOF
     systemctl --user daemon-reload || true
     systemctl --user enable --now zesp-voice.service || true
     echo "Автозапуск: systemd user unit zesp-voice.service"
+    if command -v loginctl >/dev/null 2>&1 && ! loginctl show-user "$(id -un)" -p Linger 2>/dev/null | grep -q 'Linger=yes'; then
+        echo "Автозапуск без входа в систему: sudo loginctl enable-linger $(id -un)"
+    fi
 else
     echo "systemd не найден: запустите $RUN вручную или добавьте в автозапуск."
 fi

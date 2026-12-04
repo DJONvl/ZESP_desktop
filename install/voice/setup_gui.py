@@ -34,8 +34,8 @@ except ImportError:  # запуск из исходников без pystray —
 
 APP_TITLE = "ZESP Voice"
 DEFAULT_IDS = ("gigaam", "vosk", "silero", "piper", "silero-vad", "brain")
-KIND_TITLE = {"tts": "TTS", "asr": "ASR", "vad": "VAD", "llm": "LLM"}
-KIND_ORDER = {"tts": 0, "asr": 1, "vad": 2, "llm": 3}
+KIND_TITLE = {"tts": "TTS", "asr": "ASR", "vad": "VAD", "stream": "STREAM", "llm": "LLM"}
+KIND_ORDER = {"tts": 0, "asr": 1, "vad": 2, "stream": 3, "llm": 4}
 MANIFEST_URL = "http://127.0.0.1:8099/manifest.json"
 PROGRESS_RE = re.compile(r"^\s+(\d+)\s+из\s+(\d+)\s+МБ\s*$")
 CREATE_NO_WINDOW = 0x08000000 if os.name == "nt" else 0

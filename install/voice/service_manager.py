@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 import time
+import socket
 import urllib.error
 import urllib.request
 
@@ -41,6 +42,13 @@ def _port_of(target):
 def _health_ok(url, timeout=0.8):
     if not url:
         return False
+    if url.startswith("tcp:"):
+        try:
+            host, port = url[4:].rsplit(":", 1)
+            with socket.create_connection((host, int(port)), timeout=timeout):
+                return True
+        except (OSError, ValueError):
+            return False
     try:
         with urllib.request.urlopen(url, timeout=timeout) as resp:
             return 200 <= resp.status < 300

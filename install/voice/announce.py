@@ -27,6 +27,7 @@ import os
 import signal
 import socket
 import sys
+import time
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
@@ -77,31 +78,72 @@ def _ip_rank(ip: str) -> int:
 	return 5
 
 
-def lan_ip() -> str:
+def _iface_ips() -> list[str]:
+	"""IPv4 всех сетевых интерфейсов (Linux), без внешних зависимостей."""
+	if os.name == "nt":
+		return []
+	try:
+		import fcntl
+		import struct
+	except ImportError:
+		return []
+	ips: list[str] = []
+	try:
+		names = [name for _, name in socket.if_nameindex()]
+	except OSError:
+		return ips
+	for name in names:
+		s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+		try:
+			req = struct.pack("256s", name[:15].encode())
+			res = fcntl.ioctl(s.fileno(), 0x8915, req)  # SIOCGIFADDR
+			ips.append(socket.inet_ntoa(res[20:24]))
+		except OSError:
+			pass
+		finally:
+			s.close()
+	return ips
+
+
+def lan_ip(wait: float = 0.0) -> str:
 	"""Адрес, который видят другие машины в той же подсети.
 
 	UDP-трюк с 8.8.8.8 выбирает маршрут по умолчанию и часто попадает
 	в TUN/VPN (198.18.x), поэтому перебираем все адреса хоста и берём
-	самый «домашний» (192.168 -> 10 -> 172.16-31).
+	самый «домашний» (192.168 -> 10 -> 172.16-31). На Ubuntu hosts часто
+	отдаёт только 127.0.1.1 — тогда адреса берём напрямую с интерфейсов.
+	Loopback и link-local не возвращаем никогда: если сети ещё нет,
+	возвращаем пустую строку (анонсер пересчитает адрес позже).
 	"""
-	cands: list[str] = []
-	try:
-		for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
-			ip = info[4][0]
+	deadline = time.monotonic() + max(0.0, wait)
+	while True:
+		cands: list[str] = []
+		try:
+			for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+				ip = info[4][0]
+				if ip not in cands:
+					cands.append(ip)
+		except OSError:
+			pass
+		for ip in _iface_ips():
 			if ip not in cands:
 				cands.append(ip)
-	except OSError:
-		pass
-	if not cands:
-		s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+		probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 		try:
-			s.connect(("8.8.8.8", 80))
-			cands.append(s.getsockname()[0])
+			probe.connect(("8.8.8.8", 80))
+			ip = probe.getsockname()[0]
+			if ip and ip not in cands:
+				cands.append(ip)
 		except OSError:
-			cands.append("127.0.0.1")
+			pass
 		finally:
-			s.close()
-	return sorted(cands, key=_ip_rank)[0]
+			probe.close()
+		usable = [ip for ip in cands if not ip.startswith("127.") and not ip.startswith("169.254.")]
+		if usable:
+			return sorted(usable, key=_ip_rank)[0]
+		if time.monotonic() >= deadline:
+			return ""
+		time.sleep(1.0)
 
 
 def canonical(obj: Any) -> bytes:
@@ -244,6 +286,8 @@ def build_service(svc: dict, host: str, health: dict | None, state: str, last_ok
 def build_manifest(cfg: dict, host: str, healths: dict[str, dict], secret: str) -> tuple[dict, str]:
 	services = []
 	for svc in cfg["services"]:
+		if svc.get("kind") == "stream":
+			continue
 		st = healths.get(svc["id"], {})
 		services.append(
 			build_service(svc, host, st.get("health"), st.get("state", "down"), st.get("lastOk"))
@@ -719,6 +763,44 @@ async def ogg_to_wav(ogg: bytes) -> bytes:
 	return await asyncio.to_thread(_decode_ogg_to_wav, ogg)
 
 
+async def ws_proxy(
+	client_r: asyncio.StreamReader,
+	client_w: asyncio.StreamWriter,
+	method: str,
+	path: str,
+	headers: dict,
+) -> None:
+	"""Прозрачный WebSocket-туннель к локальному стримеру (asr_stream).
+
+	Анонсер не разбирает WS-фреймы: пересылает Upgrade-запрос в 127.0.0.1:18097
+	и дальше копирует байты в обе стороны. Batch-путь не меняется.
+	"""
+	target = ("127.0.0.1", 18097)
+	try:
+		up_r, up_w = await asyncio.open_connection(*target)
+	except Exception as e:  # noqa: BLE001
+		LOG.warning("ws: нет соединения с %s: %s", target, e)
+		client_w.close()
+		return
+	hdr = [f"{method} {path} HTTP/1.1", f"Host: {target[0]}:{target[1]}"]
+	for key in ("upgrade", "connection", "sec-websocket-key", "sec-websocket-version",
+	            "sec-websocket-protocol", "sec-websocket-extensions", "origin"):
+		if key in headers:
+			hdr.append(f"{key}: {headers[key]}")
+	up_w.write(("\r\n".join(hdr) + "\r\n\r\n").encode())
+	await up_w.drain()
+	try:
+		await asyncio.gather(pipe(client_r, up_w), pipe(up_r, client_w))
+	except Exception as e:  # noqa: BLE001
+		LOG.debug("ws: %s", e)
+	finally:
+		for w in (up_w, client_w):
+			try:
+				w.close()
+			except Exception:  # noqa: BLE001
+				pass
+
+
 async def asr_conn(
 	client_r: asyncio.StreamReader,
 	client_w: asyncio.StreamWriter,
@@ -735,6 +817,11 @@ async def asr_conn(
 		return
 
 	ctype = headers.get("content-type", "")
+	# Тот же адрес, что и batch: если клиент поднимает WebSocket на
+	# /v1/audio/stream_transcriptions, уводим его в потоковый ASR.
+	if headers.get("upgrade", "").lower() == "websocket":
+		await ws_proxy(client_r, client_w, method, path, headers)
+		return
 	converted = False
 	orig_body = len(body)
 	dump_ogg = None
@@ -843,12 +930,13 @@ def publish_mdns(zc: Zeroconf, cfg: dict, host: str, kinds: list[str], signed: b
 
 
 async def serve(cfg: dict, state: dict, zc: Zeroconf | None) -> None:
-	host = state["host"]
 	stop = asyncio.Event()
 
 	# 1. TCP-прокси для каждого сервиса
 	servers = []
 	for svc in cfg["services"]:
+		if svc.get("kind") == "stream":
+			continue
 		target_host, target_port = svc["target"].rsplit(":", 1)
 		target = (target_host, int(target_port))
 		lh = svc.get("listen", {}).get("host", "0.0.0.0")
@@ -870,11 +958,12 @@ async def serve(cfg: dict, state: dict, zc: Zeroconf | None) -> None:
 	mport = int(cfg["manifest"].get("port", 8099))
 	state["manifestPath"] = cfg["manifest"].get("path", "/manifest.json")
 	http_srv = await asyncio.start_server(lambda r, w: handle_http(r, w, state), mhost, mport)
-	LOG.info("манифест http://%s:%d%s", host, mport, state["manifestPath"])
+	LOG.info("манифест http://%s:%d%s", state["host"] or "0.0.0.0", mport, state["manifestPath"])
 
 	async def refresh() -> None:
 		secret = read_secret(cfg, state["secretCache"])
-		body, sig = build_manifest(cfg, host, state["healths"], secret)
+		eff_host = state.get("host") or "127.0.0.1"
+		body, sig = build_manifest(cfg, eff_host, state["healths"], secret)
 		digest = body_digest(body)
 		if digest == state.get("digest"):
 			return
@@ -885,15 +974,34 @@ async def serve(cfg: dict, state: dict, zc: Zeroconf | None) -> None:
 		# счётчик completed и last_ok переопубликовывали бы запись каждые 10 с.
 		kinds = sorted({s["kind"] for s in body["services"]})
 		mdns_key = canonical(
-			[[s["id"], s["kind"], s["state"]] for s in body["services"]] + [kinds, bool(sig)]
+			[[s["id"], s["kind"], s["state"]] for s in body["services"]]
+			+ [kinds, bool(sig), state.get("host", "")]
 		)
-		if zc and mdns_key != state.get("mdnsKey"):
+		if (
+			zc
+			and state.get("host")
+			and not state["host"].startswith("127.")
+			and mdns_key != state.get("mdnsKey")
+		):
 			state["mdnsKey"] = mdns_key
-			publish_mdns(zc, cfg, host, kinds, bool(sig), mport)
+			publish_mdns(zc, cfg, state["host"], kinds, bool(sig), mport)
 		LOG.info("манифест обновлён: %s", ", ".join(f'{s["id"]}={s["state"]}' for s in body["services"]))
 
 	await refresh()
 	task = asyncio.create_task(health_loop(cfg, state["healths"], refresh))
+
+	async def host_loop() -> None:
+		"""Сеть могла подняться позже анонсера (автозагрузка) — догоняем."""
+		while True:
+			if not state.get("host"):
+				ip = lan_ip()
+				if ip:
+					state["host"] = ip
+					LOG.info("LAN-адрес: %s", ip)
+					await refresh()
+			await asyncio.sleep(5)
+
+	host_task = asyncio.create_task(host_loop())
 
 	def _stop(*_) -> None:
 		stop.set()
@@ -909,6 +1017,7 @@ async def serve(cfg: dict, state: dict, zc: Zeroconf | None) -> None:
 		await stop.wait()
 	finally:
 		task.cancel()
+		host_task.cancel()
 		http_srv.close()
 		for s in servers:
 			s.close()
@@ -930,7 +1039,9 @@ def main() -> int:
 	logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO, format=log_fmt, handlers=handlers)
 
 	cfg = json.loads(Path(args.config).read_text(encoding="utf-8-sig"))
-	host = cfg.get("advertiseHost") or lan_ip()
+	host = cfg.get("advertiseHost") or lan_ip(wait=float(os.environ.get("ZESP_ANNOUNCE_WAIT", "5")))
+	if host.startswith("127."):
+		host = ""
 	state = {
 		"host": host,
 		"healths": {},
@@ -954,7 +1065,7 @@ def main() -> int:
 				"lastOk": now_iso() if h else None,
 			}
 		secret = read_secret(cfg, state["secretCache"])
-		body, _ = build_manifest(cfg, host, state["healths"], secret)
+		body, _ = build_manifest(cfg, host or "127.0.0.1", state["healths"], secret)
 		print(json.dumps(body, ensure_ascii=False, indent=2))
 		return 0
 

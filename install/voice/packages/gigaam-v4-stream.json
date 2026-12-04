@@ -1,0 +1,95 @@
+{
+  "id": "gigaam-v4-stream",
+  "title": "GigaAM v4 streaming (partial/final)",
+  "kind": "stream",
+  "port": 18097,
+  "publicPort": 0,
+  "server": "asr_stream_server.py",
+  "platforms": ["windows", "linux"],
+  "note": "~250 МБ модель + torch; partial/final, WS через :6020",
+  "requires": ["gigaam-v4"],
+  "install": {
+    "pip": [
+      "torch",
+      "torchaudio",
+      "sentencepiece",
+      "hydra-core",
+      "omegaconf",
+      "gigaam @ git+https://github.com/salute-developers/GigaAM.git@e9bbf2e773eedd217c6f0d3b89b9728c41332b7d"
+    ],
+    "download": [
+      {
+        "url": "https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/main/rnnt-streaming-640ms/streaming.json",
+        "file": "streaming.json",
+        "dir": "models/gigaam-v4-stream/rnnt-streaming-640ms",
+        "env": "STREAM_MODEL_DIR",
+        "envValue": "models/gigaam-v4-stream/rnnt-streaming-640ms"
+      },
+      {
+        "url": "https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/main/rnnt-streaming-640ms/v4_rnnt_640ms.streaming.json",
+        "file": "v4_rnnt_640ms.streaming.json",
+        "dir": "models/gigaam-v4-stream/rnnt-streaming-640ms"
+      },
+      {
+        "url": "https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/main/rnnt-streaming-640ms/v4_rnnt_640ms.yaml",
+        "file": "v4_rnnt_640ms.yaml",
+        "dir": "models/gigaam-v4-stream/rnnt-streaming-640ms"
+      },
+      {
+        "url": "https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/main/rnnt-streaming-640ms/v4_rnnt_640ms_stream_frontend.onnx",
+        "file": "v4_rnnt_640ms_stream_frontend.onnx",
+        "dir": "models/gigaam-v4-stream/rnnt-streaming-640ms"
+      },
+      {
+        "url": "https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/main/rnnt-streaming-640ms/v4_rnnt_640ms_stream_step.int8.onnx",
+        "file": "v4_rnnt_640ms_stream_step.int8.onnx",
+        "dir": "models/gigaam-v4-stream/rnnt-streaming-640ms"
+      },
+      {
+        "url": "https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/main/rnnt-streaming-640ms/v4_rnnt_640ms_e2e_decoder.onnx",
+        "file": "v4_rnnt_640ms_e2e_decoder.onnx",
+        "dir": "models/gigaam-v4-stream/rnnt-streaming-640ms"
+      },
+      {
+        "url": "https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/main/rnnt-streaming-640ms/v4_rnnt_640ms_e2e_joint.onnx",
+        "file": "v4_rnnt_640ms_e2e_joint.onnx",
+        "dir": "models/gigaam-v4-stream/rnnt-streaming-640ms"
+      },
+      {
+        "url": "https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/main/rnnt-streaming-640ms/v4_rnnt_640ms_e2e_tokenizer.model",
+        "file": "v4_rnnt_640ms_e2e_tokenizer.model",
+        "dir": "models/gigaam-v4-stream/rnnt-streaming-640ms"
+      },
+      {
+        "url": "https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/main/rnnt-streaming-640ms/v4_rnnt_640ms_raw_decoder.onnx",
+        "file": "v4_rnnt_640ms_raw_decoder.onnx",
+        "dir": "models/gigaam-v4-stream/rnnt-streaming-640ms"
+      },
+      {
+        "url": "https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/main/rnnt-streaming-640ms/v4_rnnt_640ms_raw_joint.onnx",
+        "file": "v4_rnnt_640ms_raw_joint.onnx",
+        "dir": "models/gigaam-v4-stream/rnnt-streaming-640ms"
+      },
+      {
+        "url": "https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/main/rnnt-streaming-640ms/v4_rnnt_640ms_raw_tokenizer.model",
+        "file": "v4_rnnt_640ms_raw_tokenizer.model",
+        "dir": "models/gigaam-v4-stream/rnnt-streaming-640ms"
+      },
+      {
+        "url": "https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/main/rnnt-streaming-640ms/tokens.e2e.txt",
+        "file": "tokens.e2e.txt",
+        "dir": "models/gigaam-v4-stream/rnnt-streaming-640ms"
+      },
+      {
+        "url": "https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/main/rnnt-streaming-640ms/tokens.raw.txt",
+        "file": "tokens.raw.txt",
+        "dir": "models/gigaam-v4-stream/rnnt-streaming-640ms"
+      }
+    ]
+  },
+  "env": {
+    "STREAM_THREADS": "1",
+    "STREAM_PORT": "18096",
+    "STREAM_WS_PORT": "18097"
+  }
+}

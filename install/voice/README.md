@@ -9,13 +9,15 @@
 | Файл | Назначение |
 |---|---|
 | `install.ps1` / `install.sh` | инсталлятор: выбор движков, venv, модели, автозапуск |
+| `choose_packages.py` | меню выбора движков для Linux (curses: стрелки, Space, Enter) |
 | `setup_gui.py` | приложение Windows: вкладки «Сервисы» и «Установка», трей (tkinter) |
 | `service_manager.py` | запуск/остановка сервисов и анонсера, статус по `healthUrl`, PID по порту |
 | `build_setup.ps1` | сборка одного `dist/ZESP-Voice-Setup.exe` (PyInstaller) |
 | `install_gui.cmd` | запуск приложения из этой папки без сборки exe |
 | `packages/*.json` | рецепты движков: pip-пакеты, модели, порты, переменные окружения |
 | `speech_common.py` | общий HTTP (OpenAI API), декодирование аудио и **нормализация** |
-| `gigaam_server.py` | GigaAM v3 (ONNX, RU) → `/v1/audio/transcriptions` |
+| `gigaam_server.py` | GigaAM v3/v4 (ONNX, RU+EN) → `/v1/audio/transcriptions` |
+| `asr_stream_server.py` | потоковый GigaAM v4 (partial/final) → TCP/WS, экспериментальный |
 | `vosk_server.py` | Vosk (RU, CPU, лёгкий) |
 | `tone_server.py` | T-one (RU, телефония; Windows/Linux, beam + KenLM на Python 3.11) |
 | `vad_server.py` | Silero VAD (sherpa-onnx): TCP `18093 → 18193`, отвечает `E`/`N` |
@@ -109,13 +111,19 @@ cd desktop/install/voice
 Инсталлятор спросит:
 
 1. **Куда установить** (Enter — `%LOCALAPPDATA%\ZESP\voice` / `~/zesp-voice`);
-2. какие движки поставить — **меню с галочками** (на Windows): `↑`/`↓` —
-   движение, `Space` — отметить, `Enter` — установить, `A` — все, `N` — снять
-   все, `Esc` — выход. На Linux — номера через запятую.
+2. какие движки поставить — **меню с галочками**: `↑`/`↓` — движение,
+   `Space` — отметить, `Enter` — установить, `A` — все, `N` — снять все,
+   `Esc` — выход. На Windows — меню в `install.ps1` и приложении, на Linux —
+   `choose_packages.py` (curses, цвета); без терминала — номера через запятую.
 
 Дальше создаст venv, скачает модели, сгенерирует `services.json` и настроит
 автозапуск. Папку можно задать сразу: `.\install.ps1 -Dir D:\ZESP\voice` или
 `DIR=/srv/zesp-voice ./install.sh`.
+
+На Linux `install.sh` пишет в манифест уникальный id провайдера (`hostname`)
+и определяет LAN-адрес без loopback: две машины с шаблонным `pc-master` иначе
+выглядят в кластере одной. Если адрес выбран не тот (несколько интерфейсов),
+задайте его в `services.json`: `"advertiseHost": "192.168.1.90"`.
 
 Всё нужное для выбранных движков ставится само:
 
@@ -124,8 +132,10 @@ cd desktop/install/voice
   `PrependPath=0`, `Include_launcher=0`, `InstallAllUsers=0` — PATH и системный
   Python не меняются, `py`-лаунчер не трогается;
 - модели Vosk, Silero, Silero VAD, T-one (`model.onnx` + `kenlm.bin` 5,1 ГБ), Piper
-  (`ru_RU-irina-medium.onnx` 63 МБ, голос «Ирина») и tiny-voca-ru (`model.onnx`
-  21 МБ + `omograph.onnx` 10 МБ, голоса F/М);
+  (`ru_RU-irina-medium.onnx` 63 МБ, голос «Ирина»), tiny-voca-ru (`model.onnx`
+  21 МБ + `omograph.onnx` 10 МБ, голоса F/М) и GigaAM v4 (INT8-ONNX ~250 МБ);
+- GigaAM v4 ставит `onnx-asr` с GitHub (в PyPI-релизе поддержки v4 ещё нет),
+  поэтому нужен `git`; остальные версии движков — из PyPI;
 - tiny-voca-ru требует Python 3.11+ (в обычном Windows-venv 3.13 — подходит;
   на Linux с Python 3.10 `pip` откажет);
 - отдельный `venv311` для T-one — KenLM не собирается на Python 3.13;
@@ -164,6 +174,32 @@ PyAV остался fallback-ом. `announce.py` не конвертирует O
 | `ASR_NORMALIZE` | `0` | общая нормализация `decode_audio` (GigaAM) |
 | `ASR_TARGET_DBFS` | `-20` | целевой RMS при `ASR_NORMALIZE=1` |
 | `ASR_MAX_GAIN_DB` | `20` | потолок усиления тихого сигнала |
+
+## Потоковое распознавание (эксперимент)
+
+`asr_stream_server.py` — GigaAM v4 **streaming RNN-T 640 мс** (INT8, конверсия
+`ai-babai/gigaam-v4-onnx`). Принимает PCM 16 кГц и отдаёт частичный и финальный текст:
+
+- TCP `127.0.0.1:18096`: `[uint32 len][pcm s16le]…`, `len=0` — конец реплики;
+  ответ — JSON-строки `{"type":"partial","text":…,"delta":…}` / `{"type":"final",…}`;
+- WebSocket `ws://127.0.0.1:18097/stream` — то же для UI; `GET /health` — RTF и счётчики;
+- публичный `ws://<lan-ip>:6020/v1/audio/stream_transcriptions` — на **том же адресе**, что batch-ASR: анонсер пробрасывает Upgrade в стример, отдельного порта для клиентов нет;
+- ZESP сам выводит WS-адрес из `Alice_STT` (та же схема/хост/порт, путь `/v1/audio/stream_transcriptions`); если WS не ответил — работает старый batch, отдельных полей в конфиге не нужно;
+- модель: `models/gigaam-v4-stream/rnnt-streaming-640ms` (248 МБ), зависимости:
+  `torch`, `torchaudio`, `sentencepiece`, `hydra-core`, `omegaconf`, `gigaam` из git.
+
+Источник аудио — VAD: `VAD_TAP=127.0.0.1:18096` в окружении `vad_server.py`.
+Он дублирует **сырой** PCM (до `tanh`-усиления) в очередь отдельного потока и не
+задерживает VAD; если сервис не отвечает, tap молча пропускается.
+
+Скорость на Celeron N5105 (4 ядра): `STREAM_THREADS=1` → RTF **0.77** (успевает);
+2 потока → 1.07, 4 → 2.36 (оверсабскрипшн); FP32-энкодер хуже INT8 (1.01).
+На слабых CPU для GigaAM streaming нужен **один** поток ONNX Runtime.
+
+На рабочей машине сервис запускается из `start_voice.sh` (systemd user unit
+`zesp-voice.service`): `STREAM_THREADS=1`, порты 18096/18097, а `vad_server.py`
+получает `VAD_TAP=127.0.0.1:18096`. Управление — `systemctl --user restart
+zesp-voice.service`; чтобы выключить, уберите блок и `VAD_TAP` и перезапустите.
 
 ## Добавить движок
 

@@ -13,10 +13,15 @@ ffmpeg не нужен: Ogg/Opus декодирует PyAV, VAD считает s
   VAD_SILENCE   0.8                       тишина после речи, с
   VAD_NOSPEECH  4.0                       сколько ждать речь, с
   VAD_SKIP      0.7                       фразы короче — хвост «Алисы», с
+  VAD_TAP       ""                        куда дублировать PCM для потокового ASR
+                                          (host:port, например 127.0.0.1:18096)
 """
 import os
+import queue
 import socket
 import socketserver
+import struct
+import threading
 import time
 
 import numpy as np
@@ -31,6 +36,8 @@ VAD_THRESH = float(os.environ.get("VAD_THRESH", "0.5"))
 VAD_SILENCE = float(os.environ.get("VAD_SILENCE", "0.8"))
 VAD_NOSPEECH = float(os.environ.get("VAD_NOSPEECH", "4.0"))
 VAD_SKIP = float(os.environ.get("VAD_SKIP", "0.7"))
+VAD_TAP = os.environ.get("VAD_TAP", "").strip()
+VAD_DEBUG = os.environ.get("VAD_DEBUG", "").strip() in ("1", "true", "yes")
 
 
 class SocketReader:
@@ -55,6 +62,63 @@ class SocketReader:
         pass
 
 
+class Tap:
+    """Дублирует PCM в потоковый ASR, не задерживая VAD: очередь + свой поток.
+
+    Если сервис недоступен или не успевает, кадры теряются, но VAD-сессия
+    (и ответ колонке) не тормозит.
+    """
+
+    def __init__(self, addr):
+        host, _, port = addr.rpartition(":")
+        self.sock = socket.create_connection((host or "127.0.0.1", int(port)), timeout=0.5)
+        self.sock.settimeout(10.0)
+        self.queue = queue.Queue(maxsize=2000)
+        self.closed = threading.Event()
+        self.sent = 0
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+
+    def _run(self):
+        while True:
+            try:
+                data = self.queue.get(timeout=0.2)
+            except queue.Empty:
+                if self.closed.is_set():
+                    break
+                continue
+            if data is None:
+                break
+            try:
+                self.sock.sendall(struct.pack("<I", len(data)) + data)
+                self.sent += len(data)
+            except OSError as exc:
+                if VAD_DEBUG:
+                    print("tap: отправка прервана:", exc, flush=True)
+                break
+        # Маркер конца реплики: сервер сделает flush и пришлёт final.
+        if VAD_DEBUG:
+            print("tap: конец реплики, отправлено байт %d" % self.sent, flush=True)
+        try:
+            self.sock.sendall(struct.pack("<I", 0))
+        except OSError as exc:
+            if VAD_DEBUG:
+                print("tap: маркер не отправлен:", exc, flush=True)
+        try:
+            self.sock.close()
+        except OSError:
+            pass
+
+    def write(self, pcm):
+        try:
+            self.queue.put_nowait(pcm)
+        except queue.Full:
+            pass
+
+    def close(self):
+        self.closed.set()
+
+
 def _vad_config(sherpa_onnx):
     cfg = sherpa_onnx.VadModelConfig()
     cfg.silero_vad.model = VAD_MODEL
@@ -74,6 +138,13 @@ class VADHandler(socketserver.BaseRequestHandler):
         sock = self.request
         sock.settimeout(15)
         vad = sherpa_onnx.VoiceActivityDetector(_vad_config(sherpa_onnx), buffer_size_in_seconds=MAX_SECONDS)
+
+        tap = None
+        if VAD_TAP:
+            try:
+                tap = Tap(VAD_TAP)
+            except OSError:
+                tap = None
 
         reader = SocketReader(sock)
         heard = False
@@ -95,6 +166,8 @@ class VADHandler(socketserver.BaseRequestHandler):
                 for frame in container.decode(stream):
                     for out in resampler.resample(frame):
                         pcm = out.to_ndarray().reshape(-1)
+                        if tap is not None:
+                            tap.write(pcm.astype("<i2").tobytes())
                         x = np.tanh(pcm.astype(np.float32) * (VAD_GAIN / 32768.0))
                         vad.accept_waveform(x)
                         samples += len(x)
@@ -121,6 +194,8 @@ class VADHandler(socketserver.BaseRequestHandler):
             try:
                 for out in resampler.resample(None):
                     pcm = out.to_ndarray().reshape(-1)
+                    if tap is not None:
+                        tap.write(pcm.astype("<i2").tobytes())
                     vad.accept_waveform(np.tanh(pcm.astype(np.float32) * (VAD_GAIN / 32768.0)))
             except Exception:  # noqa: BLE001 — старый PyAV без flush
                 pass
@@ -128,6 +203,8 @@ class VADHandler(socketserver.BaseRequestHandler):
             why = "end: " + (str(exc) or type(exc).__name__)
         # Речь была или мы честно дошли до конца записи — просим STT попробовать.
         # Пустой результат отсечёт гейт ASR (на тишине текст пустой).
+        if tap is not None:
+            tap.close()
         answer = b"E" if (heard or samples > RATE // 4) else b"N"
         try:
             sock.sendall(answer)

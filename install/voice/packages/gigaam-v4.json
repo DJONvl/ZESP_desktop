@@ -1,0 +1,63 @@
+{
+  "id": "gigaam-v4",
+  "title": "GigaAM v4 (RU+EN, ONNX)",
+  "kind": "asr",
+  "port": 5020,
+  "publicPort": 6020,
+  "server": "gigaam_server.py",
+  "platforms": ["windows", "linux"],
+  "note": "238M, точнее v3 на дальней речи; onnx-asr из git",
+  "install": {
+    "pip": [
+      "onnx-asr[cpu,hub] @ git+https://github.com/istupakov/onnx-asr.git@685bfb231124057428aab76cccd39bd951ebed7d",
+      "onnxruntime",
+      "numpy",
+      "aiohttp",
+      "soundfile",
+      "soxr",
+      "av"
+    ],
+    "download": [
+      {
+        "url": "https://huggingface.co/istupakov/gigaam-v4-onnx/resolve/main/v4_rnnt_encoder.int8.onnx",
+        "file": "v4_rnnt_encoder.int8.onnx",
+        "dir": "models/gigaam-v4"
+      },
+      {
+        "url": "https://huggingface.co/istupakov/gigaam-v4-onnx/resolve/main/v4_rnnt_e2e_decoder.int8.onnx",
+        "file": "v4_rnnt_e2e_decoder.int8.onnx",
+        "dir": "models/gigaam-v4"
+      },
+      {
+        "url": "https://huggingface.co/istupakov/gigaam-v4-onnx/resolve/main/v4_rnnt_e2e_joint.int8.onnx",
+        "file": "v4_rnnt_e2e_joint.int8.onnx",
+        "dir": "models/gigaam-v4"
+      },
+      {
+        "url": "https://huggingface.co/istupakov/gigaam-v4-onnx/resolve/main/v4_rnnt_e2e_vocab.txt",
+        "file": "v4_rnnt_e2e_vocab.txt",
+        "dir": "models/gigaam-v4"
+      },
+      {
+        "url": "https://huggingface.co/istupakov/gigaam-v4-onnx/resolve/main/config.json",
+        "file": "config.json",
+        "dir": "models/gigaam-v4",
+        "env": "ASR_MODEL_DIR",
+        "envValue": "models/gigaam-v4"
+      }
+    ]
+  },
+  "env": {
+    "ASR_MODEL": "gigaam-v4-e2e-rnnt",
+    "ASR_MODEL_VARIANT": "e2e-rnnt",
+    "ASR_DEVICE": "cpu",
+    "ASR_QUANT": "int8",
+    "PORT": "5020"
+  },
+  "service": {
+    "langs": ["ru", "en"],
+    "modelLabel": "GigaAM v4",
+    "streaming": false
+  },
+  "preprocess": { "normalize": true, "targetDbfs": -20, "maxGainDb": 20 }
+}

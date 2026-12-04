@@ -234,6 +234,20 @@ if ($Packages.Count -gt 0) {
 if (-not $selected) {
     throw ("Ничего не выбрано. Доступно: " + (($catalog | ForEach-Object { $_.Pkg.id }) -join ", "))
 }
+# Зависимости пакетов: streaming без batch-ASR бесполезен (нет порта :6020).
+$selected = @($selected)
+$added = $true
+while ($added) {
+    $added = $false
+    foreach ($item in @($selected)) {
+        foreach ($req in @($item.Pkg.requires)) {
+            if ($req -and -not (@($selected) | Where-Object { $_.Pkg.id -eq $req })) {
+                $dep = $catalog | Where-Object { $_.Pkg.id -eq $req } | Select-Object -First 1
+                if ($dep) { $selected += $dep; $added = $true }
+            }
+        }
+    }
+}
 Say ("Выбрано: " + (($selected | ForEach-Object { $_.Pkg.id }) -join ", "))
 
 # ── окружение ────────────────────────────────────────────────────────────────

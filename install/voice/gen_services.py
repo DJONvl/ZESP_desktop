@@ -3,11 +3,19 @@
 Использование: python gen_services.py gigaam vosk silero piper > services.json
 """
 import json
+import os
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 BASE = json.loads((HERE / "services.json").read_text(encoding="utf-8"))
+# В кластере провайдеры различаются по id: две машины с шаблонным pc-master
+# выглядят одной, и вторая молча исчезает. install.sh задаёт id хоста.
+_identity = BASE.get("identity") or {}
+BASE["identity"] = {
+    "id": os.environ.get("ZESP_SERVICE_ID") or _identity.get("id") or "pc-master",
+    "name": os.environ.get("ZESP_SERVICE_NAME") or _identity.get("name") or "ZESP voice",
+}
 
 VOICE_LABELS = {
     "aidar": {"label": "Айдар", "gender": "m", "lang": "ru"},
@@ -20,6 +28,15 @@ VOICE_LABELS = {
 
 def service(pkg):
     kind = pkg["kind"]
+    if kind == "stream":
+        # Внутренний стример: в манифест не публикуется, но виден приложению.
+        port = int(pkg["port"])
+        return {
+            "id": pkg["id"],
+            "kind": "stream",
+            "healthUrl": "http://127.0.0.1:%d/health" % port,
+            "target": "127.0.0.1:%d" % port,
+        }
     if kind == "vad":
         port = int(pkg["port"])
         return {
@@ -72,7 +89,12 @@ def main():
         path = HERE / "packages" / (sid + ".json")
         if not path.is_file():
             raise SystemExit("нет пакета " + sid)
-        services.append(service(json.loads(path.read_text(encoding="utf-8"))))
+        pkg = json.loads(path.read_text(encoding="utf-8"))
+        # Потоковый ASR — внутренний сервис: в приложении виден, в манифест
+        # и кластер не публикуется (WS идёт через порт batch-ASR).
+        if pkg.get("kind") not in ("tts", "asr", "vad", "stream"):
+            continue
+        services.append(service(pkg))
     BASE["services"] = services
     text = json.dumps(BASE, ensure_ascii=False, indent=2) + "\n"
     if out:
