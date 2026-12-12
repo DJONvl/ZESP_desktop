@@ -516,13 +516,15 @@
     });
     return '<div class="cl-live-grid">' + kinds.map(function (k) {
       var arr = ((groups || {})[k] || []).slice().sort(function (a, b) {
-        var an = String(a.p.name || a.p.id), bn = String(b.p.name || b.p.id);
-        if (an !== bn) return an.localeCompare(bn);
+        var an = String(clHost(a.p.addr) || a.p.name || a.p.id);
+        var bn = String(clHost(b.p.addr) || b.p.name || b.p.id);
+        if (an !== bn) return an.localeCompare(bn, undefined, { numeric: true });
         return String(a.s.id || '').localeCompare(String(b.s.id || ''));
       });
       var rows = arr.length ? arr.map(function (it) {
         var name = String(it.s.id || k);
-        var meta = (it.p.name || it.p.id) + (it.p.online === false ? ' · офлайн' : '');
+        var meta = (clHost(it.p.addr) || it.p.name || it.p.id) +
+          (it.p.online === false ? ' · офлайн' : '');
         return '<div class="cl-opt" style="cursor:default;pointer-events:none">' +
           '<span class="cl-opt-name">' + clEsc(name) + '</span>' +
           '<span class="cl-opt-meta">' + clEsc(meta) + '</span></div>';
@@ -547,8 +549,8 @@
       var extra = '';
       if (kind === 'tts' && main.voice) extra = clVoiceLabel(main.provider, main.service, main.voice);
       else if (kind === 'asr' && main.model) extra = main.model;
-      value = (main.service || clProviderName(main.provider)) + (extra ? ' · ' + extra : '');
-      sub = clProviderName(main.provider);
+      value = (main.service || clProviderHost(main.provider)) + (extra ? ' · ' + extra : '');
+      sub = clProviderHost(main.provider);
     }
 
     var body = '';
@@ -601,7 +603,7 @@
 
   function clLiveOpt(kind, p, s) {
     var idx = clChoiceIndex(kind, p.id, s.id);
-    var meta = [p.name || p.id];
+    var meta = [clHost(p.addr) || p.name || p.id];
     if (!p.online) meta.push('офлайн');
     return '' +
       '<button class="cl-opt' + (idx === 0 ? ' cur' : '') + '" ' +
@@ -673,10 +675,14 @@
     return c.provider === provider && c.service === service;
   }
 
-  function clProviderName(id) {
+  // Подпись провайдера — адрес железки, а не её self-имя из manifest
+  // ("Мастер-ПК" ничего не говорит о том, где сервис живёт).
+  function clProviderHost(id) {
     var list = (cl_state.services && cl_state.services.providers) || [];
     for (var i = 0; i < list.length; i++) {
-      if (list[i].id === id) return list[i].name || list[i].id;
+      if (list[i].id === id) {
+        return clHost(list[i].addr) || list[i].name || list[i].id;
+      }
     }
     return id;
   }

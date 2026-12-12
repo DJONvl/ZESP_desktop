@@ -182,6 +182,14 @@
       '<div class="s-drop" hidden>' + html + '</div></div></div>';
   }
 
+  // Хост из "ip:port" — в списке сервисов показываем железку, а не её
+  // self-имя из manifest ("Мастер-ПК" не говорит, где сервис живёт).
+  function addrHost(addr) {
+    var s = String(addr || '');
+    var i = s.indexOf(':');
+    return i > 0 ? s.slice(0, i) : s;
+  }
+
   var aliceSvcLoading = false;
   function loadAliceServices(node) {
     if (aliceSvcLoading) return;
@@ -195,7 +203,7 @@
           if (!map[kind] || !url) return;
           map[kind].push({
             url: url,
-            label: s.id + ' · ' + (p.name || p.id) + (p.online === false ? ' (недоступен)' : '')
+            label: s.id + ' · ' + (addrHost(p.addr) || p.id) + (p.online === false ? ' (недоступен)' : '')
           });
         });
       });
