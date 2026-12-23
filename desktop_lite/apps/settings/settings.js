@@ -103,12 +103,14 @@
     return null;
   }
   // Раскладывает пресет платы по полям секции (инпуты + cfg). Пустой пресет (custom) — ничего не делает.
-  function applyBoardPreset(node, section, boardName) {
+  // fieldName — имя поля-пресета: Board (плата ZIGBEE) или provider (мозг Brain).
+  function applyBoardPreset(node, section, boardName, fieldName) {
     var st = node._state;
     if (!st) return;
     var sec = (st.cfg || {})[section];
     if (!sec) return;
-    var preset = boardPreset(sec.Board && sec.Board.list, boardName);
+    var entry = sec[fieldName || 'Board'];
+    var preset = boardPreset(entry && entry.list, boardName);
     if (!preset) return;
     Object.keys(preset).forEach(function (k) {
       if (!(k in sec)) return; // неизвестных полей не трогаем
@@ -156,6 +158,10 @@
     if (st.cfg.Alice && !st._aliceSvcLoaded) {
       st._aliceSvcLoaded = true;
       loadAliceServices(node);
+    }
+    if (st.cfg.Brain) {
+      applyBrainVisibility(node);
+      loadBrainModels(node);
     }
   }
 
@@ -213,6 +219,154 @@
     }).catch(function () { aliceSvcLoading = false; });
   }
 
+  // Список моделей активного провайдера мозга. Поле Brain.model — combo
+  // {val, list}; list заполняем из /api/brain/models по текущим полям формы
+  // (поэтому при смене provider модель подгружается для него, даже до Save).
+  function brainModelsKey(b) {
+    var pv = b && b.provider;
+    var provider = (typeof pv === 'object' && pv) ? String(pv.val || '') : String(pv || '');
+    return [provider, b && b.url || '', b && b.key || '', b && b.password || '', b && b.agent || ''].join('|');
+  }
+  function loadBrainModels(node) {
+    var st = node && node._state;
+    if (!st || !st.cfg) return;
+    var b = st.cfg.Brain;
+    if (!b) return;
+    if (!b.model || typeof b.model !== 'object') return; // старый конфиг до миграции
+    var key = brainModelsKey(b);
+    if (st._brainModelsKey === key) return;
+    var provider = key.split('|')[0];
+    if (!provider || provider === 'none') return;
+    st._brainModelsKey = key;
+    var req = st._brainModelsReq = (st._brainModelsReq || 0) + 1;
+    fetch('/api/brain/models', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(b)
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (d) {
+        if (!r.ok) throw new Error((d && d.error) || ('HTTP ' + r.status));
+        return d;
+      });
+    }).then(function (d) {
+      if (!node || node._state !== st || st._brainModelsReq !== req) return;
+      var cur = String((b.model && b.model.val) || '');
+      var list = [];
+      (d.models || []).forEach(function (m) {
+        var id = String(m.id || '');
+        if (id && list.indexOf(id) < 0) list.push(id);
+      });
+      if (cur && list.indexOf(cur) < 0) list.unshift(cur);
+      if (st.cfg && st.cfg.Brain && st.cfg.Brain.model) st.cfg.Brain.model.list = list;
+      var minp = node.querySelector('.s-pane[data-pane="Brain"] input[data-cfg="Brain.model"]');
+      if (minp) minp.title = list.length ? ('Моделей: ' + list.length) : '';
+      render(node, st.cfg);
+    }).catch(function (err) {
+      if (!node || node._state !== st || st._brainModelsReq !== req) return;
+      var msg = (err && err.message) || String(err);
+      // Старый список моделей не оставляем: при ошибке список должен быть пуст.
+      // _brainModelsKey не сбрасываем — иначе render() сразу повторит запрос
+      // и попадёт в цикл; повтор запускается правкой url/key/password/agent
+      // или сменой провайдера (там ключ сбрасывается явно).
+      var hadList = false;
+      if (st.cfg && st.cfg.Brain && st.cfg.Brain.model) {
+        hadList = !!(st.cfg.Brain.model.list && st.cfg.Brain.model.list.length);
+        st.cfg.Brain.model.list = [];
+      }
+      if (hadList) render(node, st.cfg);
+      var pane = node.querySelector('.s-pane[data-pane="Brain"]');
+      var inp = pane && pane.querySelector('input[data-cfg="Brain.model"]');
+      if (inp) {
+        inp.title = 'Список моделей недоступен: ' + msg;
+        var grp = inp.closest('.s-group');
+        if (grp && grp.parentNode) {
+          var note = pane.querySelector('.s-brain-models-err');
+          if (!note) {
+            note = document.createElement('div');
+            note.className = 's-brain-models-err';
+            grp.parentNode.insertBefore(note, grp.nextSibling);
+          }
+          note.style.cssText = 'font-size:12px;color:#e2564f;margin:-4px 0 8px 8px';
+          note.textContent = 'Список моделей недоступен: ' + msg;
+        }
+      }
+      if (window.console && console.warn) console.warn('[settings] brain models:', err);
+    });
+  }
+
+  // Поля секции Brain по провайдеру (как в jsconfig.tpl): у opencode нет key
+  // (авторизация — password), у openai/deepseek нет password и agent, у ollama
+  // только url/model/key. max_tokens/temperature/history — только у
+  // OpenAI-совместимых (chat/completions); timeout — у всех. none — только provider.
+  var BRAIN_COMMON_FIELDS = ['reasoning_effort', 'timeout', 'mcp', 'mcp_url', 'system_prompt'];
+  var BRAIN_OPENAI_FIELDS = ['max_tokens', 'temperature', 'history'];
+  var BRAIN_FIELDS = {
+    opencode: ['url', 'model', 'password', 'agent'],
+    openai: ['url', 'model', 'key'].concat(BRAIN_OPENAI_FIELDS),
+    deepseek: ['url', 'model', 'key'].concat(BRAIN_OPENAI_FIELDS),
+    ollama: ['url', 'model', 'key'].concat(BRAIN_OPENAI_FIELDS)
+  };
+  // Поля, которые хранятся в пресете провайдера (см. provider.list в tpl).
+  var BRAIN_PRESET_FIELDS = {
+    opencode: ['url', 'password', 'agent'],
+    openai: ['url', 'key'],
+    deepseek: ['url', 'key'],
+    ollama: ['url']
+  };
+  function brainProvider(b) {
+    var pv = b && b.provider;
+    return (pv && typeof pv === 'object') ? String(pv.val || 'none') : String(pv || 'none');
+  }
+  // Прячет поля Brain, не относящиеся к выбранному провайдеру.
+  function applyBrainVisibility(node) {
+    var st = node && node._state;
+    if (!st || !st.cfg || !st.cfg.Brain) return;
+    var b = st.cfg.Brain;
+    var provider = brainProvider(b);
+    var own = BRAIN_FIELDS[provider] || [];
+    var allowed = provider === 'none' ? ['provider'] : ['provider'].concat(BRAIN_COMMON_FIELDS, own);
+    var pane = node.querySelector('.s-pane[data-pane="Brain"]');
+    if (!pane) return;
+    Object.keys(b).forEach(function (k) {
+      if (k === 'provider') return;
+      var inp = pane.querySelector('[data-cfg="Brain.' + k + '"]');
+      var grp = inp && inp.closest('.s-group');
+      if (grp) grp.style.display = allowed.indexOf(k) >= 0 ? '' : 'none';
+    });
+  }
+
+  // Текущие поля Brain сохраняем в пресет выбранного провайдера, чтобы
+  // правки (url/model/key/...) не терялись при переключении провайдера.
+  // Пишем только поля этого провайдера; лишние ключи старой схемы убираем.
+  function syncBrainPreset(node) {
+    var st = node && node._state;
+    if (!st || !st.cfg) return;
+    var b = st.cfg.Brain;
+    if (!b) return;
+    var pv = b.provider;
+    if (!pv || typeof pv !== 'object' || !Array.isArray(pv.list)) return;
+    var name = brainProvider(b);
+    var keep = BRAIN_PRESET_FIELDS[name];
+    if (!keep) return;
+    var preset = null;
+    for (var i = 0; i < pv.list.length; i++) {
+      var it = pv.list[i];
+      if (!it || typeof it !== 'object') continue;
+      if (Object.keys(it)[0] === name) { preset = it[name]; break; }
+    }
+    if (!preset) return;
+    keep.forEach(function (k) {
+      preset[k] = b[k] == null ? '' : String(b[k]);
+    });
+    ['key', 'password', 'agent'].forEach(function (k) {
+      if (keep.indexOf(k) < 0) delete preset[k];
+    });
+    if (b.model && typeof b.model === 'object') preset.model = b.model.val == null ? '' : String(b.model.val);
+    if (b.reasoning_effort && typeof b.reasoning_effort === 'object') {
+      preset.reasoning_effort = b.reasoning_effort.val == null ? 'none' : String(b.reasoning_effort.val);
+    }
+  }
+
   // Часовой пояс бэкенда (APP.TZ): в конфиге — IANA-имя или смещение, в
   // списке — понятные подписи. Пусто = пояс ОС (системный).
   var TZ_OPTIONS = [
@@ -268,7 +422,7 @@
       var opts = names.map(function (s) {
         return '<div class="s-opt' + (s === cur ? ' cur' : '') + '" data-val="' + esc(s) + '">' + esc(s) + '</div>';
       }).join('');
-      var ph = (isBoard && !cur) ? ' placeholder="выберите плату…"' : '';
+      var ph = (isBoard && !cur) ? ' placeholder="выберите из списка…"' : '';
       return '<div class="s-group"><label>' + prop + '</label>' +
         '<div class="s-combo"><input data-cfg="' + section + '.' + prop + '" value="' + esc(val.val) + '" autocomplete="off"' + ph + '>' +
         '<button type="button" class="s-pick" tabindex="-1" title="Выбрать из списка">▾</button>' +
@@ -288,6 +442,7 @@
     node.querySelectorAll('[data-cfg]').forEach(function (el) {
       if (el.tagName === 'INPUT') setByPath(node, el.dataset.cfg, el.value);
     });
+    syncBrainPreset(node);
     if (typeof SaveJson === 'function') SaveJson('/jsconfig.txt', JSON.stringify(node._state.cfg));
     console.log('[settings] save:', JSON.stringify(node._state.cfg));
   }
@@ -420,8 +575,9 @@
       '<div class="s-content" data-role="content"></div>' +
       '</div></div></div>',
 
-    setup(node) {
-      node._state = { cfg: null, active: null, yaPoll: null, onCfg: null, onYa: null };
+    setup(node, opts) {
+      // opts.tab — открыть сразу нужный раздел (например, cluster → Alice).
+      node._state = { cfg: null, active: (opts && opts.tab) || null, yaPoll: null, onCfg: null, onYa: null };
       if (window.L) L.ready('settings').then(function () { L.applyLang(node, 'settings'); });
 
       // socket.js сам шлёт loadConfig в onOpen; подписка постоянная — любой повторный
@@ -488,9 +644,20 @@
         st._comboDone = st._comboDone || {};
         if (st._comboDone[key] === value) return;
         st._comboDone[key] = value;
-        setByPath(node, key, value);
         var arr = key.split('.');
-        if (arr[1] === 'Board') applyBoardPreset(node, arr[0], value); // выбор платы — разложить пресет по полям
+        if (arr[0] === 'Brain' && arr[1] === 'provider') syncBrainPreset(node);
+        setByPath(node, key, value);
+        if (arr[1] === 'Board' || arr[1] === 'provider') applyBoardPreset(node, arr[0], value, arr[1]); // выбор платы/провайдера — разложить пресет по полям
+        if (arr[0] === 'Brain' && arr[1] === 'provider') {
+          // Поля и модели нового провайдера: старый список моделей сразу
+          // убираем и перерисовываем (иначе в выпадашке остаются модели
+          // прошлого провайдера), затем /api/brain/models заполняет комбо
+          // заново (render сам зовёт applyBrainVisibility и loadBrainModels).
+          var bcfg = st.cfg && st.cfg.Brain;
+          if (bcfg && bcfg.model && typeof bcfg.model === 'object') bcfg.model.list = [];
+          st._brainModelsKey = '';
+          render(node, st.cfg);
+        }
         // Ручные правки других полей Board не сбрасывают: пресет — это стартовые
         // значения, дальше пользователь волен менять скорость и т.д., плата остаётся выбранной.
         var o = (st.cfg || {})[arr[0]];
@@ -530,10 +697,20 @@
 
       node.addEventListener('change', function (e) {
         var inp = e.target.closest && e.target.closest('.s-combo input[data-cfg]');
-        if (!inp) return;
-        comboCommit(inp.dataset.cfg, inp.value);
-        var combo = inp.closest('.s-combo');
-        if (combo) markCur(combo, inp.value);
+        if (inp) {
+          comboCommit(inp.dataset.cfg, inp.value);
+          var combo = inp.closest('.s-combo');
+          if (combo) markCur(combo, inp.value);
+          return;
+        }
+        // Правка url/key/password/agent у Brain — перезапросить список моделей
+        // (новый ключ/адрес могут открыть другой набор моделей).
+        var f = e.target.closest && e.target.closest('input[data-cfg]');
+        if (f && node._state && /^Brain\.(url|key|password|agent)$/.test(f.dataset.cfg)) {
+          setByPath(node, f.dataset.cfg, f.value);
+          node._state._brainModelsKey = '';
+          loadBrainModels(node);
+        }
       });
 
       node.addEventListener('keydown', function (e) {
@@ -542,6 +719,13 @@
       // Клик вне окна настроек — закрыть раскрытый список
       node._state.onDoc = function (ev) { if (!node.contains(ev.target)) closeDrops(); };
       document.addEventListener('pointerdown', node._state.onDoc);
+    },
+
+    activate(node, opts) {
+      if (!node || !node._state || !opts || !opts.tab) return;
+      var sections = Object.keys(node._state.cfg || {});
+      if (sections.indexOf(opts.tab) >= 0) selectTab(node, opts.tab);
+      else if (!node._state.cfg) node._state.active = opts.tab; // config ещё не пришёл
     },
 
     destroy(node) {

@@ -142,29 +142,57 @@
   },
   "Brain": {
     "provider": {
+      "val": "none",
+      "list": [
+        {"none": {}},
+        {"opencode": {
+          "url": "http://192.168.1.150:4096",
+          "model": "opencode-go/qwen3.7-plus",
+          "password": "",
+          "agent": "",
+          "reasoning_effort": "none"
+        }},
+        {"openai": {
+          "url": "https://api.openai.com/v1/chat/completions",
+          "model": "gpt-4o",
+          "key": "",
+          "reasoning_effort": "none"
+        }},
+        {"deepseek": {
+          "url": "https://api.deepseek.com/v1/chat/completions",
+          "model": "deepseek-flash",
+          "key": "",
+          "reasoning_effort": "none"
+        }},
+        {"ollama": {
+          "url": "http://localhost:11434/v1/chat/completions",
+          "model": "llama3",
+          "reasoning_effort": "none"
+        }}
+      ]
+    },
+    "reasoning_effort": {
       "list": [
         "none",
-        "opencode",
-        "openai",
-        "deepseek",
-        "ollama"
+        "low",
+        "medium",
+        "high",
+        "max"
       ],
       "val": "none"
     },
-    "opencode_url": "http://192.168.1.150:4096",
-    "opencode_model": "opencode-go/qwen3.7-plus",
-    "opencode_password": "",
-    "opencode_agent": "",
-    "opencode_mcp": "0",
-    "opencode_mcp_url": "",
-    "openai_url": "https://api.openai.com/v1/chat/completions",
-    "openai_model": "gpt-4o",
-    "openai_key": "",
-    "deepseek_url": "https://api.deepseek.com/v1/chat/completions",
-    "deepseek_model": "deepseek-chat",
-    "deepseek_key": "",
-    "ollama_url": "http://localhost:11434/v1/chat/completions",
-    "ollama_model": "llama3",
+    "url": "",
+    "model": {
+      "val": "",
+      "list": []
+    },
+    "key": "",
+    "password": "",
+    "agent": "",
+    "max_tokens": "500",
+    "temperature": "0.3",
+    "timeout": "60",
+    "history": "12",
     "mcp": "0",
     "mcp_url": "",
     "system_prompt": "Ты — ассистент умного дома. Отвечай кратко. Инструменты ZESP доступны."
@@ -177,8 +205,6 @@
     "Alice_STT": { "val": "internal", "list": ["internal"] },
     "Alice_VAD": { "val": "internal", "list": ["internal"] },
     "Alice_TTS": { "val": "internal", "list": ["internal"] },
-    "Alice_BRAIN": "",
-    "Alice_DeepSeekKey": "",
     "Alice_MusicPublic": "",
     "Alice_MusicCacheMB": "10",
     "Alice_Navidrome_URL": "",

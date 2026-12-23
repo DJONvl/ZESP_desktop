@@ -339,10 +339,8 @@ var zc_clientId=(function(){try{var k='zc_client',v=localStorage.getItem(k);if(!
 // defaults if jsconfig.Brain is missing (нужны только для показа модели)
 var zc_defaults={
  provider:{val:'none',list:['none','opencode','openai','deepseek','ollama']},
- opencode_url:'http://'+location.hostname+':4096',opencode_model:'opencode-go/qwen3.7-plus',opencode_password:'',
- openai_url:'https://api.openai.com/v1/chat/completions',openai_model:'gpt-4o',openai_key:'',
- deepseek_url:'https://api.deepseek.com/v1/chat/completions',deepseek_model:'deepseek-chat',deepseek_key:'',
- ollama_url:'http://localhost:11434/v1/chat/completions',ollama_model:'llama3',
+ url:'http://'+location.hostname+':4096',
+ model:{val:'opencode-go/qwen3.7-plus',list:[]},
  system_prompt:'Ты — ассистент умного дома. Отвечай ТОЛЬКО итоговой фразой без объяснений.'
 };
 
@@ -351,14 +349,15 @@ function zc_load(){
  for(var k in b)ZC[k]=b[k];
 }
 function zc_provider(){var p=ZC.provider;return(typeof p==='object'?p.val:p)||'none'}
-function zc_cfg(){var p=zc_provider();return{provider:p,model:ZC[p+'_model']||''}}
+function zc_cfg(){var m=ZC.model;return{provider:zc_provider(),model:(m&&typeof m==='object'?m.val:m)||''}}
 
 // zc_brain — единственная точка общения с мозгом.
 async function zc_brainAsk(text){
  var r=await fetch('/api/brain/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:text,client:zc_clientId})});
  var d=await r.json().catch(function(){return{}});
  if(!r.ok||d.error)throw new Error(d.error||('HTTP '+r.status));
- return d.text||'Нет ответа';
+ var t=d.text||'Нет ответа';
+ return {text:t, speech:d.speech||t};
 }
 
 async function zc_brainReset(){
@@ -367,7 +366,7 @@ async function zc_brainReset(){
 }
 
 async function zc_askBrain(text){
- try{return await zc_brainAsk(text)}catch(e){return zc_fb(text,[])}
+ try{return await zc_brainAsk(text)}catch(e){var fb=zc_fb(text,[]);return {text:fb,speech:fb}}
 }
 
 var ttsQueue = Promise.resolve();
@@ -413,10 +412,13 @@ async function zc_switchModel(idx){
   if(!r.ok||d.error)throw new Error(d.error||('HTTP '+r.status));
   var pick=(d.models||[])[idx-1];
   if(!pick)return'Модель №'+idx+' не найдена';
-  // конфиг один: пишем в Brain.<provider>_model
-  var key=zc_provider()+'_model';
-  ZC[key]=pick.id;
-  if(window.jsconfig&&window.jsconfig.Brain)window.jsconfig.Brain[key]=pick.id;
+  // конфиг один: модель — combo Brain.model {val,list}, пишем в val
+  if(!ZC.model||typeof ZC.model!=='object')ZC.model={val:'',list:[]};
+  ZC.model.val=pick.id;
+  if(window.jsconfig&&window.jsconfig.Brain){
+    if(!window.jsconfig.Brain.model||typeof window.jsconfig.Brain.model!=='object')window.jsconfig.Brain.model={val:'',list:[]};
+    window.jsconfig.Brain.model.val=pick.id;
+  }
   try{if(typeof WSsend!=='undefined')WSsend('SaveJson|/jsconfig.txt|'+JSON.stringify(window.jsconfig))}catch(e){}
   return'✅ Модель: '+pick.id;
  }catch(e){return'Ошибка: '+e.message}
@@ -884,11 +886,12 @@ window.processClippyMessage=async function(text){
       }
     }catch(e){console.warn('voice parser:',e)}
     try{
-     var resp;
-     try{resp=await zc_askBrain(text)}catch(e){resp=zc_fb(text,[])}
+     var respObj={text:'',speech:''};
+     try{respObj=await zc_askBrain(text)}catch(e){var fb=zc_fb(text,[]);respObj={text:fb,speech:fb}}
+     var resp=respObj.text;
     wd.remove();
      if(window.agent)window.agent.play(window.agent.hasAnimation('Explain')?'Explain':'Wave');
-   zc_tts(resp);
+   zc_tts(respObj.speech||resp);
    var rd=document.createElement('div'); rd.className='zc-asst'; rd.textContent=resp;
   m.appendChild(rd); m.scrollTop=m.scrollHeight;
   if(agent&&agent._balloon)agent._balloon.reposition();

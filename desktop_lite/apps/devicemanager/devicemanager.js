@@ -1091,6 +1091,29 @@ body.light .dm-table .parent-row{background:#e4e9f2}
     else { WSsend('addDevice||' + document.getElementById('scan_ch').value); startAddTimer(); }
   };
 
+  /* Touchlink: сброс Hue-совместимых ламп в factory new (через скан + reset). */
+  dm.touchlink = function () {
+    var b = document.getElementById('dm_tl_btn');
+    if (b && b.classList.contains('running')) { return; }
+    WSsend('TouchlinkFactoryReset');
+    if (b) { b.classList.add('running'); b.textContent = 'Touchlink…'; }
+    setTimeout(function () {
+      if (b) { b.classList.remove('running'); b.textContent = 'Touchlink'; }
+    }, 60000);
+  };
+
+  /* Touchlink broadcast reset: сброс без скана (когда Scan Response не доходит).
+     Шлёт ResetToFactoryNew broadcast по каналам 11..26. */
+  dm.touchlinkBroadcast = function () {
+    var b = document.getElementById('dm_tl_bcast_btn');
+    if (b && b.classList.contains('running')) { return; }
+    WSsend('TouchlinkBroadcastReset');
+    if (b) { b.classList.add('running'); b.textContent = 'Reset…'; }
+    setTimeout(function () {
+      if (b) { b.classList.remove('running'); b.textContent = 'Reset'; }
+    }, 90000);
+  };
+
   // ── BLE ──
   dm.ble = function (data) {
     var tb = document.getElementById('deviceTable');
@@ -1346,7 +1369,9 @@ dm.setBleTpl = function (dev, adr, name) {
     var root = document.querySelector('#dm_modal_join .dm-join-scroll');
     if (!root) return;
     root.innerHTML = '<div style="display:flex;align-items:center;gap:6px;margin-bottom:6px"><b>' + t('scan.channel', 'Канал') + ':</b><input id="scan_ch" style="width:70px" list="scan_channels">' +
-      '<button id="dm_scan_btn" class="dm-scan-btn" onclick="dm.zigbeeScan()">' + t('scan.btn', 'Сканировать') + '</button></div>' +
+      '<button id="dm_scan_btn" class="dm-scan-btn" onclick="dm.zigbeeScan()">' + t('scan.btn', 'Сканировать') + '</button>' +
+      '<button id="dm_tl_btn" class="dm-scan-btn" onclick="dm.touchlink()" title="Сброс Hue/Touchlink-ламп">Touchlink</button>' +
+      '<button id="dm_tl_bcast_btn" class="dm-scan-btn" onclick="dm.touchlinkBroadcast()" title="Сброс без скана: ResetToFactoryNew в эфир на все каналы">Reset</button></div>' +
       '<datalist id="scan_channels"></datalist>' +
       '<div class="dm-join-list" id="joinstatus"></div>';
     var dl = document.getElementById('scan_channels');

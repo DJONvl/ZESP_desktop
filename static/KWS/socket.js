@@ -504,7 +504,13 @@ function Hex(d, padding) {
 }
 function widgetReport(rep) {
 	try {
-		const ind = deviceList.findIndex(device => (rep.IEEE && device.IEEE === rep.IEEE) || (rep.ShortAddr && device.Device === rep.ShortAddr));
+		// IEEE приоритетнее ShortAddr: сетевой адрес (особенно "0000" у
+		// координатора или одинаковые адреса в разных Zigbee-сетях) не
+		// уникален между нодами кластера. Матч по ShortAddr — только если
+		// IEEE нет или он не найден в списке.
+		let ind = -1;
+		if (rep.IEEE) ind = deviceList.findIndex(device => device.IEEE === rep.IEEE);
+		if (ind === -1 && rep.ShortAddr) ind = deviceList.findIndex(device => device.Device === rep.ShortAddr);
 		if (ind === -1) return;
 		const dev = deviceList[ind];
 
