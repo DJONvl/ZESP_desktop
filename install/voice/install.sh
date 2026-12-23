@@ -235,6 +235,13 @@ done
 
 cp "$HERE"/*.py "$DIR"/
 cp "$HERE"/*.dll "$DIR"/ 2>/dev/null || true
+# Пакеты-подкаталоги (например, gigaedge_tts с __init__.py) — рекурсивно.
+for pkgdir in "$HERE"/*/; do
+    [ -f "${pkgdir}__init__.py" ] || continue
+    name="$(basename "$pkgdir")"
+    rm -rf "$DIR/$name"
+    cp -r "$pkgdir" "$DIR/$name"
+done
 # Уникальный id провайдера: иначе вторая машина с шаблонным pc-master
 # не появится в кластере (провайдеры различаются по id манифеста).
 ZESP_SERVICE_ID="${ZESP_SERVICE_ID:-$(hostname)}" \

@@ -350,6 +350,12 @@ Copy-Item (Join-Path $here "*.py") $Dir -Force
 if (Test-Path (Join-Path $here "*.dll")) {
     Copy-Item (Join-Path $here "*.dll") $Dir -Force
 }
+# Пакеты-подкаталоги (например, gigaedge_tts с __init__.py) — рекурсивно.
+Get-ChildItem $here -Directory | Where-Object { Test-Path (Join-Path $_.FullName "__init__.py") } | ForEach-Object {
+    $pkgTarget = Join-Path $Dir $_.Name
+    if (Test-Path $pkgTarget) { Remove-Item $pkgTarget -Recurse -Force }
+    Copy-Item $_.FullName $pkgTarget -Recurse -Force
+}
 
 # services.json генерирует Python: PowerShell 5.1 портит кириллицу при
 # чтении/записи JSON (UTF-8 без BOM читается как ANSI).

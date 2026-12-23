@@ -1,0 +1,261 @@
+{
+  "id": "gigaedge-tts",
+  "title": "GigaEdge TTS (RU, Ж/М)",
+  "kind": "tts",
+  "port": 5018,
+  "publicPort": 6018,
+  "server": "gigaedge_server.py",
+  "platforms": [
+    "windows",
+    "linux"
+  ],
+  "note": "~280 МБ ONNX, 2 голоса, 24 кГц, CPU, чистый Python (venv)",
+  "install": {
+    "pip": [
+      "onnxruntime",
+      "numpy",
+      "soundfile"
+    ],
+    "download": [
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/models/bert.onnx",
+        "file": "bert.onnx",
+        "dir": "models/gigaedge/tts/model/models"
+      },
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/models/bert.onnx.data",
+        "file": "bert.onnx.data",
+        "dir": "models/gigaedge/tts/model/models"
+      },
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/models/bert_vocab.txt",
+        "file": "bert_vocab.txt",
+        "dir": "models/gigaedge/tts/model/models"
+      },
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/models/decoder.onnx",
+        "file": "decoder.onnx",
+        "dir": "models/gigaedge/tts/model/models"
+      },
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/models/decoder.onnx.data",
+        "file": "decoder.onnx.data",
+        "dir": "models/gigaedge/tts/model/models"
+      },
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/models/flow.onnx",
+        "file": "flow.onnx",
+        "dir": "models/gigaedge/tts/model/models"
+      },
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/models/flow.onnx.data",
+        "file": "flow.onnx.data",
+        "dir": "models/gigaedge/tts/model/models"
+      },
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/models/full_text.onnx",
+        "file": "full_text.onnx",
+        "dir": "models/gigaedge/tts/model/models"
+      },
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/models/full_text.onnx.data",
+        "file": "full_text.onnx.data",
+        "dir": "models/gigaedge/tts/model/models"
+      },
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/models/length_regulator.onnx",
+        "file": "length_regulator.onnx",
+        "dir": "models/gigaedge/tts/model/models"
+      },
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/models/pause_predictor.onnx",
+        "file": "pause_predictor.onnx",
+        "dir": "models/gigaedge/tts/model/models"
+      },
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/models/pause_predictor.onnx.data",
+        "file": "pause_predictor.onnx.data",
+        "dir": "models/gigaedge/tts/model/models"
+      },
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/models/question_rules.json",
+        "file": "question_rules.json",
+        "dir": "models/gigaedge/tts/model/models"
+      },
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/models/text_qf0.onnx",
+        "file": "text_qf0.onnx",
+        "dir": "models/gigaedge/tts/model/models"
+      },
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/models/text_qf0.onnx.data",
+        "file": "text_qf0.onnx.data",
+        "dir": "models/gigaedge/tts/model/models"
+      },
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/models/voice.json",
+        "file": "voice.json",
+        "dir": "models/gigaedge/tts/model/models",
+        "env": "GIGAEDGE_MODEL_DIR",
+        "envValue": "models/gigaedge/tts/model"
+      },
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/text/ru/abbreviations.tsv",
+        "file": "abbreviations.tsv",
+        "dir": "models/gigaedge/tts/model/text/ru"
+      },
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/text/ru/e_to_eh.tsv",
+        "file": "e_to_eh.tsv",
+        "dir": "models/gigaedge/tts/model/text/ru"
+      },
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/text/ru/english.dict",
+        "file": "english.dict",
+        "dir": "models/gigaedge/tts/model/text/ru"
+      },
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/text/ru/government.tsv",
+        "file": "government.tsv",
+        "dir": "models/gigaedge/tts/model/text/ru"
+      },
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/text/ru/homographs.data",
+        "file": "homographs.data",
+        "dir": "models/gigaedge/tts/model/text/ru"
+      },
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/text/ru/homographs.dict",
+        "file": "homographs.dict",
+        "dir": "models/gigaedge/tts/model/text/ru"
+      },
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/text/ru/homographs.onnx",
+        "file": "homographs.onnx",
+        "dir": "models/gigaedge/tts/model/text/ru"
+      },
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/text/ru/homographs.tsv",
+        "file": "homographs.tsv",
+        "dir": "models/gigaedge/tts/model/text/ru"
+      },
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/text/ru/homographs2.onnx",
+        "file": "homographs2.onnx",
+        "dir": "models/gigaedge/tts/model/text/ru"
+      },
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/text/ru/homographs2_vocab.txt",
+        "file": "homographs2_vocab.txt",
+        "dir": "models/gigaedge/tts/model/text/ru"
+      },
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/text/ru/homographs_priors.tsv",
+        "file": "homographs_priors.tsv",
+        "dir": "models/gigaedge/tts/model/text/ru"
+      },
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/text/ru/homographs_variants.tsv",
+        "file": "homographs_variants.tsv",
+        "dir": "models/gigaedge/tts/model/text/ru"
+      },
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/text/ru/homographs_vocab.txt",
+        "file": "homographs_vocab.txt",
+        "dir": "models/gigaedge/tts/model/text/ru"
+      },
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/text/ru/hyphen.tsv",
+        "file": "hyphen.tsv",
+        "dir": "models/gigaedge/tts/model/text/ru"
+      },
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/text/ru/morph.dict",
+        "file": "morph.dict",
+        "dir": "models/gigaedge/tts/model/text/ru"
+      },
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/text/ru/no_pause_words.txt",
+        "file": "no_pause_words.txt",
+        "dir": "models/gigaedge/tts/model/text/ru"
+      },
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/text/ru/nouns.tsv",
+        "file": "nouns.tsv",
+        "dir": "models/gigaedge/tts/model/text/ru"
+      },
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/text/ru/readings.tsv",
+        "file": "readings.tsv",
+        "dir": "models/gigaedge/tts/model/text/ru"
+      },
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/text/ru/stress.dict",
+        "file": "stress.dict",
+        "dir": "models/gigaedge/tts/model/text/ru"
+      },
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/text/ru/stress.onnx",
+        "file": "stress.onnx",
+        "dir": "models/gigaedge/tts/model/text/ru"
+      },
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/text/ru/stress_overrides.tsv",
+        "file": "stress_overrides.tsv",
+        "dir": "models/gigaedge/tts/model/text/ru"
+      },
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/text/ru/stress_vocab.txt",
+        "file": "stress_vocab.txt",
+        "dir": "models/gigaedge/tts/model/text/ru"
+      },
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/text/ru/units.tsv",
+        "file": "units.tsv",
+        "dir": "models/gigaedge/tts/model/text/ru"
+      },
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/text/ru/words.tsv",
+        "file": "words.tsv",
+        "dir": "models/gigaedge/tts/model/text/ru"
+      },
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/text/ru/yo.dict",
+        "file": "yo.dict",
+        "dir": "models/gigaedge/tts/model/text/ru"
+      },
+      {
+        "url": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/text/ru/yo_extra.tsv",
+        "file": "yo_extra.tsv",
+        "dir": "models/gigaedge/tts/model/text/ru"
+      }
+    ]
+  },
+  "env": {
+    "GIGAEDGE_VOICE": "voice_1",
+    "GIGAEDGE_THREADS": "2",
+    "GIGAEDGE_WORKERS": "1",
+    "PORT": "5018"
+  },
+  "service": {
+    "sampleRate": 24000,
+    "voiceModes": [
+      "preset"
+    ],
+    "langs": [
+      "ru"
+    ],
+    "voiceLabels": {
+      "voice_1": {
+        "label": "Женский",
+        "gender": "f",
+        "lang": "ru"
+      },
+      "voice_2": {
+        "label": "Мужской",
+        "gender": "m",
+        "lang": "ru"
+      }
+    }
+  }
+}
