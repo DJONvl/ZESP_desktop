@@ -50,6 +50,11 @@ try {
     Get-ChildItem $here -Filter *.py |
         Where-Object { $_.Name -ne "setup_gui.py" } |
         ForEach-Object { $data += ((Join-Path $here $_.Name) + ";.") }
+    # Пакеты-подкаталоги (например, gigaedge_tts с __init__.py) — рекурсивно,
+    # иначе install.ps1 нечего будет копировать в каталог установки.
+    Get-ChildItem $here -Directory |
+        Where-Object { Test-Path (Join-Path $_.FullName "__init__.py") } |
+        ForEach-Object { $data += ((Join-Path $here $_.Name) + ";" + $_.Name) }
 
     $params = @(
         "--noconfirm", "--clean", "--onefile", "--windowed",
