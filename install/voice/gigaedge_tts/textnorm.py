@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from pathlib import Path
 
 from .gewd import Gewd
@@ -51,27 +52,39 @@ MONTHS = ["января", "февраля", "марта", "апреля", "ма�
 # Алфавит голоса (voice.json -> supported_characters), если не передан явно.
 DEFAULT_ALPHABET = '_ ~*.,;:?!-()"абвгдеёжзийклмнопрстуфхцчшщъыьэюяАЯОЁУЮЫИЭЕ^'
 
-# Латиница для слов, которых нет в readings.tsv: посимвольная транслитерация,
-# заглавные аббревиатуры до 3 букв — по названиям букв (как в SDK).
-LATIN_MAP = {
-    "a": "а", "b": "б", "c": "к", "d": "д", "e": "е", "f": "ф", "g": "г",
-    "h": "х", "i": "и", "j": "дж", "k": "к", "l": "л", "m": "м", "n": "н",
-    "o": "о", "p": "п", "q": "к", "r": "р", "s": "с", "t": "т", "u": "у",
-    "v": "в", "w": "в", "x": "кс", "y": "и", "z": "з",
-}
+# Латиница для слов, которых нет в readings.tsv (порт SDK latin.cpp):
+# заглавные аббревиатуры до 3 букв и слова без гласных — по названиям букв,
+# остальные — по правилам транслитерации.
 LATIN_NAMES = {
     "a": "эй", "b": "би", "c": "си", "d": "ди", "e": "и", "f": "эф", "g": "джи",
     "h": "эйч", "i": "ай", "j": "джей", "k": "кей", "l": "эл", "m": "эм", "n": "эн",
-    "o": "о", "p": "пи", "q": "кью", "r": "ар", "s": "эс", "t": "ти", "u": "ю",
-    "v": "ви", "w": "дабл-ю", "x": "экс", "y": "уай", "z": "зэд",
+    "o": "оу", "p": "пи", "q": "кью", "r": "ар", "s": "эс", "t": "ти", "u": "ю",
+    "v": "ви", "w": "дабл-ю", "x": "икс", "y": "уай", "z": "зэд",
 }
+TRANSLIT_RULES = [
+    ("tch", "ч"), ("sch", "ш"), ("igh", "ай"), ("ough", "оу"),
+    ("sh", "ш"), ("ch", "ч"), ("zh", "ж"), ("kh", "х"),
+    ("ph", "ф"), ("th", "т"), ("ck", "к"), ("qu", "кв"),
+    ("wh", "у"), ("gh", "г"), ("ee", "и"), ("oo", "у"),
+    ("ea", "и"), ("ou", "ау"), ("ai", "эй"), ("ay", "эй"),
+    ("ey", "эй"), ("ei", "ай"), ("oy", "ой"), ("oi", "ой"),
+    ("au", "о"), ("aw", "о"), ("ie", "и"), ("x", "кс"),
+    ("j", "дж"), ("w", "у"), ("q", "к"), ("h", "х"),
+    ("a", "а"), ("b", "б"), ("c", "к"), ("d", "д"), ("e", "е"),
+    ("f", "ф"), ("g", "г"), ("i", "и"), ("k", "к"), ("l", "л"),
+    ("m", "м"), ("n", "н"), ("o", "о"), ("p", "п"), ("r", "р"),
+    ("s", "с"), ("t", "т"), ("u", "у"), ("v", "в"), ("z", "з"),
+]
+# Знаки, которые SDK пропускает в акустику (IsContractSymbol с пробелом).
+CONTRACT_PUNCT = set(' .,;:?!-()"')
 
 # Знаки вне supported_characters -> допустимые аналоги/слова.
+# '^' из текста — разделитель (как в SDK): паузы ставит сам движок.
 CHAR_REPLACE = str.maketrans({
     "…": ".", "—": "-", "–": "-", "‒": "-", "―": "-", "−": "-",
     "«": '"', "»": '"', "„": '"', "“": '"', "”": '"', "‟": '"',
     "‘": '"', "’": '"', "‚": '"', "‛": '"',
-    "№": " номер ", "%": " процент ", "+": " плюс ", "&": " и ",
+    "№": " номер ", "%": " процент ", "+": " плюс ", "&": " и ", "^": " ",
     "\u00ad": "", "\u200b": "", "\u200c": "", "\u200d": "", "\ufeff": "",
 })
 CYR_FIX = str.maketrans({
@@ -226,12 +239,55 @@ class TextNorm:
         return self._fallback_stress(w)
 
     @staticmethod
-    def _translit_latin(word: str) -> str:
+    def _spell_latin(seq: str) -> str:
+        return "-".join(LATIN_NAMES[ch.lower()] for ch in seq if ch.lower() in LATIN_NAMES)
+
+    @staticmethod
+    def _transliterate(seq: str) -> str:
+        lower = seq.lower()
+        out = []
+        pos = 0
+        n = len(lower)
+        vowels = "aeiouy"
+        while pos < n:
+            ch = lower[pos]
+            nxt = lower[pos + 1] if pos + 1 < n else ""
+            if ch == "y":
+                consonant = pos == 0 or (pos + 1 < n and nxt in vowels)
+                out.append("й" if consonant else "и")
+                pos += 1
+                continue
+            if ch == "c" and pos + 1 < n and nxt in "eiy":
+                out.append("с")
+                pos += 1
+                continue
+            if ch == "e" and pos + 1 == n and n > 3 and lower[pos - 1] not in vowels:
+                pos += 1
+                continue
+            if ch == "e" and (pos == 0 or (pos + 2 == n and nxt == "r")):
+                out.append("э")
+                pos += 1
+                continue
+            for latin, russian in TRANSLIT_RULES:
+                if lower.startswith(latin, pos):
+                    out.append(russian)
+                    pos += len(latin)
+                    break
+            else:
+                pos += 1
+        return "".join(out)
+
+    def _translit_latin(self, word: str) -> str:
         def repl(m):
             seq = m.group(0)
-            if seq.isupper() and len(seq) <= 3:
-                return "-".join(LATIN_NAMES[ch.lower()] for ch in seq)
-            return "".join(LATIN_MAP.get(ch.lower(), "") for ch in seq)
+            lower = seq.lower()
+            capitals = sum(1 for c in seq if "A" <= c <= "Z")
+            vowels = sum(1 for c in lower if c in "aeiouy")
+            all_capitals = capitals == len(seq)
+            if (len(seq) == 1 or vowels == 0
+                    or (all_capitals and (len(seq) <= 3 or (len(seq) == 4 and vowels <= 1)))):
+                return self._spell_latin(seq)
+            return self._transliterate(seq)
         return re.sub(r"[A-Za-z]+", repl, word)
 
     @staticmethod
@@ -242,18 +298,25 @@ class TextNorm:
         return w
 
     def _sanitize(self, text: str) -> str:
-        """Привести текст к supported_characters голоса: заменить знаки, транслитерировать
-        остатки вне алфавита (латиница уйдёт в stress_word), цифры — в слова."""
+        """Привести текст к контракту SDK (supported_characters голоса): знаки вне
+        алфавита -> аналоги/пробел, цифры -> слова, латиница -> кириллица в stress_word."""
         text = text.translate(CYR_FIX).translate(CHAR_REPLACE)
         text = re.sub(r"\d+", lambda m: " " + cardinal(int(m.group(0))) + " ", text)
         out = []
         for ch in text:
-            if (ch in self.alphabet or "a" <= ch <= "z" or "A" <= ch <= "Z"
+            if (ch in CONTRACT_PUNCT or "a" <= ch <= "z" or "A" <= ch <= "Z"
                     or "а" <= ch <= "я" or "А" <= ch <= "Я" or ch in "ёЁ"):
                 out.append(ch)
+            elif ch.isalpha() and ord(ch) >= 0x80:
+                # Латинские буквы с диакритикой: é -> e (SDK PlainLatin).
+                out.append(unicodedata.normalize("NFKD", ch).encode("ascii", "ignore").decode())
             else:
                 out.append(" ")
-        return re.sub(r"\s+", " ", "".join(out)).strip()
+        text = re.sub(r"\s+", " ", "".join(out)).strip()
+        # Пробелы перед знаками и после открывающей скобки (SDK KeepAlphabet).
+        text = re.sub(r" +([.,;:?!\)])", r"\1", text)
+        text = re.sub(r"\( +", "(", text)
+        return text
 
     @staticmethod
     def _marked_word(stressed: str) -> str:
