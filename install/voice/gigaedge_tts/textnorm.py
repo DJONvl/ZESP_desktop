@@ -48,6 +48,37 @@ FEM_UNITS = {"мин", "с"}
 MONTHS = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа",
           "сентября", "октября", "ноября", "декабря"]
 
+# Алфавит голоса (voice.json -> supported_characters), если не передан явно.
+DEFAULT_ALPHABET = '_ ~*.,;:?!-()"абвгдеёжзийклмнопрстуфхцчшщъыьэюяАЯОЁУЮЫИЭЕ^'
+
+# Латиница для слов, которых нет в readings.tsv: посимвольная транслитерация,
+# заглавные аббревиатуры до 3 букв — по названиям букв (как в SDK).
+LATIN_MAP = {
+    "a": "а", "b": "б", "c": "к", "d": "д", "e": "е", "f": "ф", "g": "г",
+    "h": "х", "i": "и", "j": "дж", "k": "к", "l": "л", "m": "м", "n": "н",
+    "o": "о", "p": "п", "q": "к", "r": "р", "s": "с", "t": "т", "u": "у",
+    "v": "в", "w": "в", "x": "кс", "y": "и", "z": "з",
+}
+LATIN_NAMES = {
+    "a": "эй", "b": "би", "c": "си", "d": "ди", "e": "и", "f": "эф", "g": "джи",
+    "h": "эйч", "i": "ай", "j": "джей", "k": "кей", "l": "эл", "m": "эм", "n": "эн",
+    "o": "о", "p": "пи", "q": "кью", "r": "ар", "s": "эс", "t": "ти", "u": "ю",
+    "v": "ви", "w": "дабл-ю", "x": "экс", "y": "уай", "z": "зэд",
+}
+
+# Знаки вне supported_characters -> допустимые аналоги/слова.
+CHAR_REPLACE = str.maketrans({
+    "…": ".", "—": "-", "–": "-", "‒": "-", "―": "-", "−": "-",
+    "«": '"', "»": '"', "„": '"', "“": '"', "”": '"', "‟": '"',
+    "‘": '"', "’": '"', "‚": '"', "‛": '"',
+    "№": " номер ", "%": " процент ", "+": " плюс ", "&": " и ",
+    "\u00ad": "", "\u200b": "", "\u200c": "", "\u200d": "", "\ufeff": "",
+})
+CYR_FIX = str.maketrans({
+    "і": "и", "ї": "и", "є": "е", "ґ": "г", "ў": "у",
+    "І": "И", "Ї": "И", "Є": "Е", "Ґ": "Г", "Ў": "У",
+})
+
 
 def plural(n: int, forms) -> str:
     if isinstance(forms, tuple):
@@ -129,8 +160,9 @@ def ordinal(n: int, gender: str = "m", case: str = "nom") -> str:
 
 
 class TextNorm:
-    def __init__(self, text_dir: str | Path):
+    def __init__(self, text_dir: str | Path, alphabet: str | None = None):
         d = Path(text_dir)
+        self.alphabet = set(alphabet) if alphabet else set(DEFAULT_ALPHABET)
         self.stress = Gewd(str(d / "stress.dict"))
         self.yo = Gewd(str(d / "yo.dict"))
         self.overrides = self._tsv(d / "stress_overrides.tsv")
@@ -169,12 +201,13 @@ class TextNorm:
             return self.overrides[w]
         if w in self.yo_extra:
             w = self.yo_extra[w]
-        # Latin words: readings.tsv (with '+'), else transliterate
+        # Latin words: readings.tsv (with '+'), else transliterate to Cyrillic
         if re.search(r"[a-z]", w):
             if w in self.readings:
                 return self.readings[w]
-            keep = w
-            return self._fallback_stress(keep)
+            w = self._translit_latin(word).lower()
+            if w in self.readings:
+                return self.readings[w]
         if w in self.priors:
             return self.priors[w]
         yo = self.yo.find(w)
@@ -193,11 +226,34 @@ class TextNorm:
         return self._fallback_stress(w)
 
     @staticmethod
+    def _translit_latin(word: str) -> str:
+        def repl(m):
+            seq = m.group(0)
+            if seq.isupper() and len(seq) <= 3:
+                return "-".join(LATIN_NAMES[ch.lower()] for ch in seq)
+            return "".join(LATIN_MAP.get(ch.lower(), "") for ch in seq)
+        return re.sub(r"[A-Za-z]+", repl, word)
+
+    @staticmethod
     def _fallback_stress(w: str) -> str:
         for i, c in enumerate(w):
             if c in "аеёиоуыэюяaeiouy":
                 return w[:i] + "+" + w[i:]
         return w
+
+    def _sanitize(self, text: str) -> str:
+        """Привести текст к supported_characters голоса: заменить знаки, транслитерировать
+        остатки вне алфавита (латиница уйдёт в stress_word), цифры — в слова."""
+        text = text.translate(CYR_FIX).translate(CHAR_REPLACE)
+        text = re.sub(r"\d+", lambda m: " " + cardinal(int(m.group(0))) + " ", text)
+        out = []
+        for ch in text:
+            if (ch in self.alphabet or "a" <= ch <= "z" or "A" <= ch <= "Z"
+                    or "а" <= ch <= "я" or "А" <= ch <= "Я" or ch in "ёЁ"):
+                out.append(ch)
+            else:
+                out.append(" ")
+        return re.sub(r"\s+", " ", "".join(out)).strip()
 
     @staticmethod
     def _marked_word(stressed: str) -> str:
@@ -314,6 +370,7 @@ class TextNorm:
     def sentence(self, text: str) -> tuple[str, str]:
         text = text.strip()
         norm = self.normalize_numbers(text)
+        norm = self._sanitize(norm)
         # tokens: words | whitespace | punctuation
         toks = re.findall(r"[A-Za-zА-Яа-яЁё]+(?:-[A-Za-zА-Яа-яЁё]+)*|\s+|[^\w\s]", norm)
         plain_parts = []
@@ -328,6 +385,9 @@ class TextNorm:
                 marked_parts.append(t)
         plain = "".join(plain_parts)
         marked = self._add_pauses("".join(marked_parts))
+        # Страховка: в acoustic.encode_text допустимы только символы алфавита.
+        plain = "".join(c for c in plain if c in self.alphabet)
+        marked = "".join(c for c in marked if c in self.alphabet)
         return plain, marked
 
     def _add_pauses(self, text: str) -> str:

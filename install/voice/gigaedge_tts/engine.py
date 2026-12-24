@@ -24,9 +24,9 @@ class GigaEdgeTTS:
         self.noise_scale_w = noise_scale_w
         self.gain_db = float(gain_db)
         self.sentence_pause_ms = int(sentence_pause_ms)
-        self.tn = TextNorm(self.model_dir / "text" / "ru")
         self.ac = Acoustic(self.model_dir, threads=self.threads, speed=self.speed,
                            noise_scale=noise_scale, noise_scale_w=noise_scale_w, gain_db=gain_db)
+        self.tn = TextNorm(self.model_dir / "text" / "ru", alphabet=self.ac.alphabet)
 
     @property
     def sample_rate(self) -> int:
