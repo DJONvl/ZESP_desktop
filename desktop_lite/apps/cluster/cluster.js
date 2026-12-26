@@ -126,7 +126,7 @@
     '<div class="cl-phead"><span>Сервисы</span>' +
     '<span class="cl-phead-actions">' +
     '<span id="cl_svc_at" class="cl-scan-at"></span>' +
-    '<button id="cl_svc_scan_btn" class="cl-btn sm" onclick="clRescanServices()" title="Искать сервисы в сети по mDNS">↻ Сканировать</button>' +
+    '<button id="cl_svc_scan_btn" class="cl-btn sm" onclick="clRescanServices()" title="Искать сервисы в сети">↻ Сканировать</button>' +
     '</span></div>' +
     '<div id="cl_svc" class="cl-svc-list"></div>' +
     '<div class="cl-svc-hint">Выбор TTS / ASR / VAD — в <button type="button" class="cl-link" onclick="clOpenAliceSettings()">Настройки → Alice</button>. Здесь — только найденное в сети.</div>' +
