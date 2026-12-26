@@ -125,7 +125,7 @@ if [ ! -x "$VPY" ]; then
 fi
 "$VPY" -m pip install --upgrade pip --quiet
 echo "Общие зависимости…"
-COMMON=(aiohttp numpy soundfile soxr av zeroconf)
+COMMON=(aiohttp numpy soundfile soxr av)
 "$VPY" -m pip install --quiet "${COMMON[@]}"
 
 # Пакету может понадобиться своя версия Python: kenlm (T-one) не собирается

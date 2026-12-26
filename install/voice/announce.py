@@ -7,7 +7,8 @@
   2. Поллит /health каждого сервиса и собирает манифест из живого
      состояния (engine, model, voices, capacity, busy).
   3. Отдаёт GET /manifest.json (schema 1) с HMAC-подписью clusterSecret.
-  4. Публикует mDNS _zesp-svc._tcp с TXT: id, kinds, path, v, sig.
+  4. Раз в 5 с шлёт UDP-анонс сервиса в multicast-группу кластера
+     (239.255.42.99:8182) — тот же механизм, что у нод кластера, без mDNS.
   5. Переопубликовывает манифест только когда меняется содержимое.
 
 Запуск:
@@ -33,8 +34,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from zeroconf import ServiceInfo, Zeroconf
-
 # Windows при перенаправлении вывода использует cp1251: сообщения с «→»
 # падали в UnicodeEncodeError и терялись. Лог всегда UTF-8.
 try:
@@ -47,6 +46,10 @@ LOG = logging.getLogger("announce")
 HEALTH_INTERVAL = 10.0
 HEALTH_TIMEOUT = 4.0
 SCHEMA = 1
+# Multicast-группа и порт кластера ZESP (internal/cluster: MulticastGroup, DefaultPort).
+ANNOUNCE_GROUP = "239.255.42.99"
+ANNOUNCE_PORT = 8182
+ANNOUNCE_INTERVAL = 5.0
 
 
 # ── утилиты ────────────────────────────────────────────────────────────────
@@ -889,47 +892,61 @@ async def asr_conn(
 				pass
 
 
-# ── mDNS ───────────────────────────────────────────────────────────────────
+# ── UDP-анонс сервиса ──────────────────────────────────────────────────────
+#
+# Формат совпадает с internal/cluster.DecodeServiceAnnounce:
+#   {"sz":1,"type":"svc","id":"pc-master","name":"Мастер-ПК",
+#    "addr":"192.168.1.150","port":8099,"path":"/manifest.json"}
+# Ноды получают его тем же сокетом :8182 и тем же JoinGroup(nil), что announce
+# нод, и затем скачивают манифест по HTTP (HMAC проверяется как раньше).
 
 
-def publish_mdns(zc: Zeroconf, cfg: dict, host: str, kinds: list[str], signed: bool, port: int) -> None:
-	if not cfg.get("mdns", {}).get("enabled", True):
-		return
-	type_ = cfg["mdns"].get("serviceType", "_zesp-svc._tcp.local.")
+def announce_payload(cfg: dict, host: str, port: int) -> bytes:
 	node_id = cfg["identity"]["id"]
-	name = f"{node_id}.{type_}"
-	props = {
+	obj = {
+		"sz": SCHEMA,
+		"type": "svc",
 		"id": node_id,
 		"name": cfg["identity"].get("name", node_id),
-		"kinds": ",".join(kinds),
+		"addr": host,
+		"port": port,
 		"path": cfg["manifest"].get("path", "/manifest.json"),
-		"v": str(SCHEMA),
-		"schema": str(SCHEMA),
-		"sig": "1" if signed else "0",
 	}
-	info = ServiceInfo(
-		type_,
-		name,
-		addresses=[socket.inet_aton(host)],
-		port=port,
-		properties=props,
-		server=f"{node_id}.local.",
-	)
+	return json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+
+def open_announce_socket(host: str) -> socket.socket | None:
+	"""UDP-сокет для multicast; bind к LAN-адресу, чтобы на ПК с несколькими
+	адаптерами (Hyper-V/VPN) пакет ушёл в нужный интерфейс."""
 	try:
-		if getattr(zc, "_zesp_registered", False):
-			zc.update_service(info)
-		else:
-			zc.register_service(info)
-			zc._zesp_registered = True  # type: ignore[attr-defined]
-		LOG.info("mDNS: %s port=%d kinds=%s sig=%s", name, port, ",".join(kinds), signed)
-	except Exception as e:  # noqa: BLE001
-		LOG.warning("mDNS: %s", e)
+		sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+		sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 1)
+		if host:
+			try:
+				sock.bind((host, 0))
+			except OSError as e:
+				LOG.warning("UDP-анонс: bind %s: %s (уйдёт с интерфейса по умолчанию)", host, e)
+		return sock
+	except OSError as e:
+		LOG.warning("UDP-анонс: сокет: %s", e)
+		return None
+
+
+def send_announce(sock: socket.socket | None, cfg: dict, host: str, port: int) -> bool:
+	if sock is None or not host or host.startswith("127."):
+		return False
+	try:
+		sock.sendto(announce_payload(cfg, host, port), (ANNOUNCE_GROUP, ANNOUNCE_PORT))
+		return True
+	except OSError as e:
+		LOG.warning("UDP-анонс %s:%d: %s", ANNOUNCE_GROUP, ANNOUNCE_PORT, e)
+		return False
 
 
 # ── main ───────────────────────────────────────────────────────────────────
 
 
-async def serve(cfg: dict, state: dict, zc: Zeroconf | None) -> None:
+async def serve(cfg: dict, state: dict) -> None:
 	stop = asyncio.Event()
 
 	# 1. TCP-прокси для каждого сервиса
@@ -970,25 +987,30 @@ async def serve(cfg: dict, state: dict, zc: Zeroconf | None) -> None:
 		state["digest"] = digest
 		state["manifest"] = body
 		state["etag"] = digest[:16]
-		# mDNS трогаем только когда меняется состав/состояние: иначе
-		# счётчик completed и last_ok переопубликовывали бы запись каждые 10 с.
-		kinds = sorted({s["kind"] for s in body["services"]})
-		mdns_key = canonical(
-			[[s["id"], s["kind"], s["state"]] for s in body["services"]]
-			+ [kinds, bool(sig), state.get("host", "")]
-		)
-		if (
-			zc
-			and state.get("host")
-			and not state["host"].startswith("127.")
-			and mdns_key != state.get("mdnsKey")
-		):
-			state["mdnsKey"] = mdns_key
-			publish_mdns(zc, cfg, state["host"], kinds, bool(sig), mport)
 		LOG.info("манифест обновлён: %s", ", ".join(f'{s["id"]}={s["state"]}' for s in body["services"]))
 
 	await refresh()
 	task = asyncio.create_task(health_loop(cfg, state["healths"], refresh))
+
+	# UDP-анонс сервиса в группу кластера раз в ANNOUNCE_INTERVAL (как announce нод).
+	ann_state: dict[str, Any] = {"sock": open_announce_socket(state.get("host", "")), "logged": None}
+
+	async def announce_loop() -> None:
+		while True:
+			host = state.get("host") or ""
+			if host and not host.startswith("127."):
+				if ann_state["sock"] is None:
+					ann_state["sock"] = open_announce_socket(host)
+				if ann_state["logged"] != (host, mport):
+					ann_state["logged"] = (host, mport)
+					LOG.info(
+						"UDP-анонс: %s -> %s:%d (манифест %s:%d)",
+						cfg["identity"]["id"], ANNOUNCE_GROUP, ANNOUNCE_PORT, host, mport,
+					)
+				send_announce(ann_state["sock"], cfg, host, mport)
+			await asyncio.sleep(ANNOUNCE_INTERVAL)
+
+	ann_task = asyncio.create_task(announce_loop())
 
 	async def host_loop() -> None:
 		"""Сеть могла подняться позже анонсера (автозагрузка) — догоняем."""
@@ -1018,6 +1040,9 @@ async def serve(cfg: dict, state: dict, zc: Zeroconf | None) -> None:
 	finally:
 		task.cancel()
 		host_task.cancel()
+		ann_task.cancel()
+		if ann_state.get("sock") is not None:
+			ann_state["sock"].close()
 		http_srv.close()
 		for s in servers:
 			s.close()
@@ -1069,14 +1094,10 @@ def main() -> int:
 		print(json.dumps(body, ensure_ascii=False, indent=2))
 		return 0
 
-	zc = Zeroconf() if cfg.get("mdns", {}).get("enabled", True) else None
 	try:
-		asyncio.run(serve(cfg, state, zc))
+		asyncio.run(serve(cfg, state))
 	except KeyboardInterrupt:
 		pass
-	finally:
-		if zc:
-			zc.close()
 	return 0
 
 

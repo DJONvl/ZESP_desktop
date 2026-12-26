@@ -9,10 +9,6 @@
     "port": 8099,
     "path": "/manifest.json"
   },
-  "mdns": {
-    "enabled": true,
-    "serviceType": "_zesp-svc._tcp.local."
-  },
   "services": [
     {
       "id": "silero",

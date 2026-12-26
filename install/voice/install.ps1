@@ -259,8 +259,8 @@ if (-not (Test-Path $vpy)) {
 }
 Say "Обновляю pip…"
 & $vpy -m pip install --upgrade pip --quiet
-Say "Общие зависимости (aiohttp, numpy, soundfile, soxr, PyAV, zeroconf)…"
-$commonPkgs = @("aiohttp", "numpy", "soundfile", "soxr", "av", "zeroconf")
+Say "Общие зависимости (aiohttp, numpy, soundfile, soxr, PyAV)…"
+$commonPkgs = @("aiohttp", "numpy", "soundfile", "soxr", "av")
 & $vpy -m pip install @commonPkgs --quiet
 
 # Пакету может понадобиться своя версия Python: kenlm (T-one) не собирается

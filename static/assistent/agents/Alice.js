@@ -23,7 +23,7 @@ function f(c, r, dur, opts) {
 
 var A = {
   name: "Alice",
-  image: "/static/assistent/agents/alice.png?v=11",
+  image: "/static/assistent/agents/alice.png?v=12",
   config: {
     overlayCount: 1,
     framesize: [FW, FH],
